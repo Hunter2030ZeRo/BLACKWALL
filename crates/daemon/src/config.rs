@@ -1,0 +1,157 @@
+use std::fs::File;
+use std::io::{self, Read};
+use std::net::SocketAddr;
+use std::path::Path;
+use std::time::Duration;
+
+use blackwall_cerebral::{AssetGraph, StateGraph};
+use blackwall_event::{Asset, AssetId, AssetKind, Dependency};
+use blackwall_policy::{Policy, Rules};
+use blackwall_reflex::Reflex;
+use hyper::http::uri::Authority;
+use serde::Deserialize;
+
+use crate::Result;
+use crate::dashboard::{Dashboard, DashboardConfig};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Config {
+    listener: SocketAddr,
+    upstream: SocketAddr,
+    #[serde(default)]
+    upstream_host: Option<String>,
+    protected_asset: AssetId,
+    assets: Vec<Asset>,
+    #[serde(default)]
+    dependencies: Vec<Dependency>,
+    policy: Rules,
+    #[serde(default)]
+    limits: Limits,
+    #[serde(default)]
+    dashboard: Option<DashboardConfig>,
+}
+
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct Limits {
+    pub peer_sets: usize,
+    pub event_capacity: usize,
+    pub max_connections: usize,
+    request_header_timeout_ms: u64,
+    upstream_header_timeout_ms: u64,
+}
+
+impl Limits {
+    pub fn request_header_timeout(&self) -> Duration {
+        Duration::from_millis(self.request_header_timeout_ms)
+    }
+
+    pub fn upstream_header_timeout(&self) -> Duration {
+        Duration::from_millis(self.upstream_header_timeout_ms)
+    }
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            peer_sets: 1024,
+            event_capacity: 1024,
+            max_connections: 256,
+            request_header_timeout_ms: 5_000,
+            upstream_header_timeout_ms: 15_000,
+        }
+    }
+}
+
+pub(crate) struct Compiled {
+    pub listener: SocketAddr,
+    pub upstream: SocketAddr,
+    pub upstream_host: Option<Authority>,
+    pub asset: AssetId,
+    pub dependency_assets: Vec<AssetId>,
+    pub policy: Policy,
+    pub limits: Limits,
+    pub graph: StateGraph,
+    pub reflex: Reflex,
+    pub dashboard: Option<Dashboard>,
+}
+
+impl Compiled {
+    pub fn read(config: &Path) -> Result<Self> {
+        const MAX_CONFIG: usize = 128 * 1024;
+        let mut content = Vec::new();
+        File::open(config)?
+            .take(MAX_CONFIG as u64 + 1)
+            .read_to_end(&mut content)?;
+        if content.len() > MAX_CONFIG {
+            return Err(invalid("configuration exceeds 128 KiB").into());
+        }
+        let parsed: Config = serde_json::from_slice(&content)?;
+        let graph = AssetGraph::new(parsed.assets, parsed.dependencies).map_err(invalid)?;
+        let protected = graph
+            .asset(parsed.protected_asset)
+            .filter(|asset| asset.kind == AssetKind::Service)
+            .ok_or_else(|| invalid("protected_asset must identify a known service"))?;
+        let dependency_assets = graph
+            .assets()
+            .filter_map(|asset| (asset.kind == AssetKind::Dependency).then_some(asset.id))
+            .collect();
+        let listen_ip = parsed.listener.ip().to_canonical();
+        let upstream_ip = parsed.upstream.ip().to_canonical();
+        let targets_listener = parsed.upstream.port() == parsed.listener.port()
+            && (listen_ip.is_unspecified() || upstream_ip == listen_ip);
+        if parsed.upstream.port() == 0
+            || upstream_ip.is_unspecified()
+            || targets_listener
+            || matches!(parsed.upstream, SocketAddr::V6(address) if address.scope_id() != 0)
+        {
+            return Err(invalid(
+                "upstream must be an unscoped numeric endpoint distinct from the listener",
+            )
+            .into());
+        }
+        if !(1..=4096).contains(&parsed.limits.max_connections)
+            || !(100..=120_000).contains(&parsed.limits.request_header_timeout_ms)
+            || !(100..=120_000).contains(&parsed.limits.upstream_header_timeout_ms)
+        {
+            return Err(invalid(
+                "limits require 1–4096 connections and header timeouts of 100–120000 ms",
+            )
+            .into());
+        }
+        let upstream_host = parsed
+            .upstream_host
+            .map(|value| -> Result<Authority> {
+                let authority: Authority = value.parse()?;
+                if authority.host().is_empty() || value.contains('@') {
+                    return Err(invalid("upstream_host requires a hostname or address").into());
+                }
+                Ok(authority)
+            })
+            .transpose()?;
+        let policy = Policy::compile(parsed.policy, protected.critical).map_err(invalid)?;
+        let reflex = Reflex::new(policy, parsed.limits.peer_sets).map_err(invalid)?;
+        let graph = StateGraph::new(graph, parsed.limits.event_capacity).map_err(invalid)?;
+        let dashboard = parsed
+            .dashboard
+            .map(|dashboard| Dashboard::load(dashboard, config))
+            .transpose()?;
+        Ok(Self {
+            listener: parsed.listener,
+            upstream: parsed.upstream,
+            upstream_host,
+            asset: parsed.protected_asset,
+            dependency_assets,
+            policy,
+            limits: parsed.limits,
+            graph,
+            reflex,
+            dashboard,
+        })
+    }
+}
+
+fn invalid(message: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message)
+}

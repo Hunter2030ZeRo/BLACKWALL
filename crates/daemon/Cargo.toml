@@ -1,0 +1,18 @@
+[package]
+name = "blackwall-daemon"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+blackwall-event = { path = "../core/event" }
+blackwall-policy = { path = "../core/policy" }
+blackwall-reflex = { path = "../core/reflex" }
+blackwall-cerebral = { path = "../core/cerebral" }
+bytes = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["server", "client", "http1"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
+serde.workspace = true
+serde_json.workspace = true
+subtle = "2.6"
+tokio = { version = "1", features = ["rt", "net", "time", "sync", "io-util", "macros", "signal"] }

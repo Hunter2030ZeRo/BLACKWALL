@@ -1,0 +1,424 @@
+use std::collections::VecDeque;
+use std::net::IpAddr;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::thread::{self, JoinHandle};
+use std::time::Instant;
+
+use blackwall_cerebral::{Agent, EventId, EventKind, Execution, StateGraph};
+use blackwall_event::{AssetId, IntegritySource, Signal, SignalKind, SystemIntegrity};
+use blackwall_policy::{Action, Decision, Policy, Rules};
+use blackwall_reflex::{LeaseResult, Reflex};
+use serde::Serialize;
+use tokio::sync::{mpsc, oneshot};
+
+pub(crate) enum Message {
+    Signal(Signal),
+    Executed {
+        proposal: Proposal,
+        at_ms: u64,
+        outcome: Execution,
+    },
+    Health {
+        signal: Signal,
+        reply: oneshot::Sender<()>,
+    },
+    Snapshot(oneshot::Sender<Vec<u8>>),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Proposal {
+    evidence_ms: u64,
+    event: EventId,
+    asset: AssetId,
+    peer: IpAddr,
+}
+
+struct FastPath {
+    reflex: Reflex,
+    upstream: SystemIntegrity,
+    reported: SystemIntegrity,
+}
+
+pub(crate) struct Engine {
+    pub asset: AssetId,
+    pub policy: Policy,
+    pub queue: mpsc::Sender<Message>,
+    epoch: Instant,
+    fast: Mutex<FastPath>,
+    forwarded: AtomicU64,
+    rejected: AtomicU64,
+    dropped: AtomicU64,
+    activity: Mutex<ActivityHistory>,
+}
+
+#[derive(Serialize)]
+struct Metrics {
+    forwarded_requests: u64,
+    rejected_requests: u64,
+    dropped_messages: u64,
+}
+
+#[derive(Clone, Copy, Serialize)]
+struct ActivityPoint {
+    at_ms: u64,
+    window_ms: u64,
+    forwarded: u64,
+    rejected: u64,
+}
+
+#[derive(Default)]
+struct ActivityHistory {
+    previous: Option<(u64, Metrics)>,
+    points: VecDeque<ActivityPoint>,
+}
+
+impl Engine {
+    pub fn new(
+        asset: AssetId,
+        policy: Policy,
+        reflex: Reflex,
+        queue: mpsc::Sender<Message>,
+    ) -> Self {
+        Self {
+            asset,
+            policy,
+            queue,
+            epoch: Instant::now(),
+            fast: Mutex::new(FastPath {
+                reflex,
+                upstream: SystemIntegrity::Unknown,
+                reported: SystemIntegrity::Unknown,
+            }),
+            forwarded: AtomicU64::new(0),
+            rejected: AtomicU64::new(0),
+            dropped: AtomicU64::new(0),
+            activity: Mutex::new(ActivityHistory::default()),
+        }
+    }
+
+    pub fn now(&self) -> u64 {
+        self.epoch.elapsed().as_millis() as u64
+    }
+
+    pub fn reject(&self, peer: IpAddr) -> bool {
+        let now = self.now();
+        let admission = self
+            .fast
+            .lock()
+            .expect("fast path lock")
+            .reflex
+            .admit(peer, now);
+        if admission.rejected {
+            self.rejected.fetch_add(1, Relaxed);
+        } else {
+            self.forwarded.fetch_add(1, Relaxed);
+        }
+        if let Some(pressure) = admission.signal {
+            self.emit(Message::Signal(Signal {
+                asset: self.asset,
+                at_ms: now,
+                kind: SignalKind::Pressure(pressure),
+            }));
+        }
+        admission.rejected
+    }
+
+    pub fn upstream(&self, status: SystemIntegrity) {
+        let mut fast = self.fast.lock().expect("fast path lock");
+        fast.upstream = status;
+        if fast.reported != status {
+            let kind = SignalKind::Integrity {
+                integrity: status,
+                source: IntegritySource::Upstream,
+            };
+            if self.emit(Message::Signal(Signal {
+                asset: self.asset,
+                at_ms: self.now(),
+                kind,
+            })) {
+                fast.reported = status;
+            }
+        }
+    }
+
+    pub fn execute(&self, proposal: Proposal) {
+        let at_ms = self.now();
+        let outcome = {
+            let mut fast = self.fast.lock().expect("fast path lock");
+            if proposal.asset != self.asset {
+                Execution::PolicyDenied
+            } else if fast.upstream.impaired() {
+                Execution::ImpairedUpstream
+            } else {
+                match fast
+                    .reflex
+                    .tighten(proposal.peer, proposal.evidence_ms, at_ms)
+                {
+                    LeaseResult::Applied { until_ms } => Execution::Applied { until_ms },
+                    LeaseResult::PolicyDenied => Execution::PolicyDenied,
+                    LeaseResult::StaleEvidence => Execution::StaleEvidence,
+                    LeaseResult::UntrackedPeer => Execution::UntrackedPeer,
+                    LeaseResult::AlreadyActive => Execution::AlreadyActive,
+                }
+            }
+        };
+        self.emit(Message::Executed {
+            proposal,
+            at_ms,
+            outcome,
+        });
+    }
+
+    fn emit(&self, message: Message) -> bool {
+        if self.queue.try_send(message).is_ok() {
+            return true;
+        }
+        self.dropped.fetch_add(1, Relaxed);
+        false
+    }
+
+    fn metrics(&self) -> Metrics {
+        Metrics {
+            forwarded_requests: self.forwarded.load(Relaxed),
+            rejected_requests: self.rejected.load(Relaxed),
+            dropped_messages: self.dropped.load(Relaxed),
+        }
+    }
+
+    pub fn sample_activity(&self) {
+        let now = self.now();
+        let metrics = self.metrics();
+        let mut history = self.activity.lock().expect("activity lock");
+        if let Some((previous_ms, previous)) = history.previous.take() {
+            if history.points.len() == 60 {
+                history.points.pop_front();
+            }
+            history.points.push_back(ActivityPoint {
+                at_ms: now,
+                window_ms: now.saturating_sub(previous_ms),
+                forwarded: metrics
+                    .forwarded_requests
+                    .saturating_sub(previous.forwarded_requests),
+                rejected: metrics
+                    .rejected_requests
+                    .saturating_sub(previous.rejected_requests),
+            });
+        }
+        history.previous = Some((now, metrics));
+    }
+}
+
+pub(crate) fn spawn(
+    engine: std::sync::Weak<Engine>,
+    mut graph: StateGraph,
+    mut agent: impl Agent,
+    mut inbox: mpsc::Receiver<Message>,
+    proposals: mpsc::Sender<Proposal>,
+) -> std::io::Result<JoinHandle<()>> {
+    thread::Builder::new()
+        .name("blackwall-agent".into())
+        .spawn(move || {
+            while let Some(message) = inbox.blocking_recv() {
+                let Some(engine) = engine.upgrade() else {
+                    break;
+                };
+                let (signal, reply) = match message {
+                    Message::Signal(signal) => (signal, None),
+                    Message::Health { signal, reply } => (signal, Some(reply)),
+                    Message::Executed {
+                        proposal,
+                        at_ms,
+                        outcome,
+                    } => {
+                        graph.append(
+                            proposal.asset,
+                            at_ms,
+                            Some(proposal.event),
+                            EventKind::Execution { outcome },
+                        );
+                        continue;
+                    }
+                    Message::Snapshot(reply) => {
+                        #[derive(Serialize)]
+                        struct Status<'a> {
+                            protected_asset: AssetId,
+                            policy: Rules,
+                            metrics: Metrics,
+                            agents: &'a [blackwall_cerebral::AgentStatus],
+                            activity: Vec<ActivityPoint>,
+                            #[serde(flatten)]
+                            graph: blackwall_cerebral::Snapshot<'a>,
+                        }
+                        if !reply.is_closed() {
+                            let status = Status {
+                                protected_asset: engine.asset,
+                                policy: engine.policy.rules(),
+                                metrics: engine.metrics(),
+                                agents: agent.workers(),
+                                activity: engine
+                                    .activity
+                                    .lock()
+                                    .expect("activity lock")
+                                    .points
+                                    .iter()
+                                    .copied()
+                                    .collect(),
+                                graph: graph.snapshot(engine.now()),
+                            };
+                            let data = serde_json::to_vec(&status).unwrap_or_else(|_| {
+                                br#"{"error":"snapshot serialization failed"}"#.to_vec()
+                            });
+                            let _ = reply.send(data);
+                        }
+                        continue;
+                    }
+                };
+                let Some(trigger) = graph.record_signal(signal) else {
+                    continue;
+                };
+                if let Some(reply) = reply {
+                    let _ = reply.send(());
+                }
+                assess(&engine, &mut graph, &mut agent, signal, trigger, &proposals);
+            }
+        })
+}
+
+fn assess(
+    engine: &Engine,
+    graph: &mut StateGraph,
+    agent: &mut impl Agent,
+    signal: Signal,
+    trigger: EventId,
+    proposals: &mpsc::Sender<Proposal>,
+) {
+    let Some(recommendation) = agent.assess(graph, signal) else {
+        return;
+    };
+    let matching_peer = matches!(signal.kind, SignalKind::Pressure(p)
+        if p.peer.is_some() && p.peer == recommendation.peer);
+    let mut decision = engine.policy.decide(
+        recommendation.action,
+        matching_peer && signal.asset == engine.asset,
+    );
+    if decision == Decision::Allow
+        && recommendation.action == Action::RateLimit
+        && graph.impaired_asset(signal.asset).is_some()
+    {
+        decision = Decision::Deny;
+    }
+    let kind = EventKind::Recommendation {
+        recommendation,
+        decision,
+    };
+    let Some(event) = graph.append(signal.asset, engine.now(), Some(trigger), kind) else {
+        return;
+    };
+    if decision == Decision::Allow
+        && recommendation.action == Action::RateLimit
+        && let Some(peer) = recommendation.peer
+    {
+        let proposal = Proposal {
+            asset: signal.asset,
+            peer,
+            evidence_ms: signal.at_ms,
+            event,
+        };
+        if proposals.try_send(proposal).is_err() {
+            graph.append(
+                signal.asset,
+                engine.now(),
+                Some(event),
+                EventKind::Execution {
+                    outcome: Execution::ExecutorUnavailable,
+                },
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::{IpAddr, Ipv4Addr};
+    use std::sync::{Arc, mpsc as blocking};
+    use std::time::Duration;
+
+    use blackwall_cerebral::{AssetGraph, Recommendation};
+    use blackwall_event::{Asset, AssetKind};
+    use blackwall_policy::{Budget, Mode};
+
+    use super::*;
+
+    struct SlowAgent {
+        entered: blocking::SyncSender<()>,
+        resume: blocking::Receiver<()>,
+    }
+
+    impl Agent for SlowAgent {
+        fn assess(&mut self, _graph: &StateGraph, _event: Signal) -> Option<Recommendation> {
+            let _ = self.entered.try_send(());
+            let _ = self.resume.recv();
+            None
+        }
+    }
+
+    #[test]
+    fn reflex_keeps_enforcing_with_a_stalled_agent_and_full_inbox() {
+        let asset = AssetId(1);
+        let graph = AssetGraph::new(
+            vec![Asset {
+                id: asset,
+                kind: AssetKind::Service,
+                name: "web".into(),
+                critical: false,
+            }],
+            vec![],
+        )
+        .unwrap();
+        let budget = Budget {
+            per_second: 1,
+            burst: 1,
+        };
+        let policy = Policy::compile(
+            Rules {
+                mode: Mode::Enforce,
+                per_peer: budget,
+                overflow: budget,
+                agent_limit: None,
+            },
+            false,
+        )
+        .unwrap();
+        let (send, receive) = mpsc::channel(1);
+        let (propose, _actions) = mpsc::channel(1);
+        let (entered, entered_rx) = blocking::sync_channel(1);
+        let (resume_tx, resume) = blocking::channel();
+        let engine = Arc::new(Engine::new(
+            asset,
+            policy,
+            Reflex::new(policy, 1024).unwrap(),
+            send,
+        ));
+        let worker = spawn(
+            Arc::downgrade(&engine),
+            StateGraph::new(graph, 16).unwrap(),
+            SlowAgent { entered, resume },
+            receive,
+            propose,
+        )
+        .unwrap();
+
+        let peer = |number| IpAddr::V4(Ipv4Addr::new(192, 0, 2, number));
+        assert!(!engine.reject(peer(1)));
+        assert!(engine.reject(peer(1)));
+        entered_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        engine.upstream(SystemIntegrity::Nominal);
+        assert!(!engine.reject(peer(2)));
+        assert!(engine.reject(peer(2)));
+        assert_eq!(engine.metrics().dropped_messages, 1);
+        drop(resume_tx);
+        drop(engine);
+        worker.join().unwrap();
+    }
+}

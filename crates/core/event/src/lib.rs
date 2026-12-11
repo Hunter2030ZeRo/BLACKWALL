@@ -1,0 +1,83 @@
+#![forbid(unsafe_code)]
+
+use std::net::IpAddr;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
+pub struct AssetId(pub u32);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AssetKind {
+    Service,
+    Dependency,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Asset {
+    pub id: AssetId,
+    pub name: String,
+    pub kind: AssetKind,
+    #[serde(default)]
+    pub critical: bool,
+}
+
+/// The source depends on the target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Dependency {
+    pub source: AssetId,
+    pub target: AssetId,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SystemIntegrity {
+    #[default]
+    Unknown,
+    Nominal,
+    Degraded,
+    Damaged,
+    Compromised,
+}
+
+impl SystemIntegrity {
+    pub fn impaired(self) -> bool {
+        matches!(self, Self::Degraded | Self::Damaged | Self::Compromised)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IntegritySource {
+    Upstream,
+    Operator,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Pressure {
+    /// None represents a shared overflow budget.
+    pub peer: Option<IpAddr>,
+    pub rejected: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SignalKind {
+    Pressure(Pressure),
+    Integrity {
+        integrity: SystemIntegrity,
+        source: IntegritySource,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Signal {
+    pub asset: AssetId,
+    /// Monotonic milliseconds since startup.
+    pub at_ms: u64,
+    #[serde(flatten)]
+    pub kind: SignalKind,
+}

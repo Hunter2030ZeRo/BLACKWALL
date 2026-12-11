@@ -1,0 +1,10 @@
+[package]
+name = "blackwall-cerebral"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+blackwall-event = { path = "../event" }
+blackwall-policy = { path = "../policy" }
+rayon = "1"
+serde.workspace = true
