@@ -57,10 +57,22 @@ pub enum IntegritySource {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct TrafficWindow {
+    pub elapsed_ms: u64,
+    pub requests: u32,
+    pub over_budget: u32,
+    pub budget_per_second: u32,
+    pub burst: u32,
+    pub paced_flow_recent: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Pressure {
     /// None represents a shared overflow budget.
     pub peer: Option<IpAddr>,
     pub rejected: bool,
+    /// Counts since the last pressure sample. No connection identifiers.
+    pub traffic: Option<TrafficWindow>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

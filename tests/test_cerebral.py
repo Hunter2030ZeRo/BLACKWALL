@@ -130,7 +130,14 @@ class Cerebral(unittest.TestCase):
 
     def test_model_lease_requires_explicit_permission_and_repeated_peer(self):
         for allowed in (False, True):
-            with self.subTest(allowed=allowed), models(verdict) as config:
+            incidents = []
+
+            def inspect_input(body, context):
+                if "reports" in context:
+                    incidents.append(context["incident"])
+                return verdict(body, context)
+
+            with self.subTest(allowed=allowed), models(inspect_input) as config:
                 config["allow_rate_limit"] = allowed
                 with service("enforce", agent=True, cerebral=config) as (port, sock, _):
                     with contextlib.closing(http.client.HTTPConnection("127.0.0.1", port, timeout=2)) as app:
@@ -142,6 +149,12 @@ class Cerebral(unittest.TestCase):
                             rec = next(e for e in reversed(data["event_graph"]) if "recommendation" in e)
                             self.assertEqual(rec["recommendation"]["reason"], "model_review")
                             self.assertEqual(rec["decision"], "allow" if allowed and count == 2 else "deny")
+                        self.assertEqual(len(incidents), 2)
+                        self.assertEqual(incidents[1]["same_peer_samples_10s"], 2)
+                        self.assertGreaterEqual(incidents[1]["peer_window"]["elapsed_ms"], 1000)
+                        self.assertEqual(incidents[1]["temporary_limit"],
+                                         {"budget": {"per_second": 1, "burst": 1}, "duration_ms": 2000}
+                                         if allowed else None)
                         if allowed:
                             deadline = time.monotonic() + 1
                             while time.monotonic() < deadline:
@@ -171,6 +184,12 @@ class Cerebral(unittest.TestCase):
             state = data["cerebral"]
             self.assertIsNone(state["error"])
             self.assertEqual(len(calls), 4)
+            incident = calls[0][1]["incident"]
+            self.assertIsNone(incident["temporary_limit"])
+            window = incident["peer_window"]
+            self.assertEqual((window["budget_per_second"], window["burst"]), (4, 2))
+            self.assertEqual((window["requests"], window["over_budget"]), (3, 1))
+            self.assertFalse(window["paced_flow_recent"])
             self.assertEqual(len(calls[-1][1]["reports"]), 2)
             self.assertEqual({f["model"] for f in state["review"]["findings"]}, {"edge", "planner"})
             self.assertIn("format", next(b for b, _ in calls if b["model"] == "edge"))

@@ -1,8 +1,9 @@
+use blackwall_reflex::Flow;
 use std::convert::Infallible;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -69,7 +70,12 @@ impl Proxy {
         })
     }
 
-    async fn forward(&self, peer: IpAddr, request: Request<Incoming>) -> Response<ProxyBody> {
+    async fn forward(
+        &self,
+        peer: IpAddr,
+        flow: &Mutex<Flow>,
+        request: Request<Incoming>,
+    ) -> Response<ProxyBody> {
         let uri = request.uri();
         if request.method() == Method::CONNECT || request.headers().contains_key(UPGRADE) {
             return reply(
@@ -80,7 +86,9 @@ impl Proxy {
         if uri.scheme().is_some() || uri.authority().is_some() || !uri.path().starts_with('/') {
             return reply(StatusCode::BAD_REQUEST, "An origin-form path is required\n");
         }
-        let admission = self.engine.admit(peer);
+        let admission = self
+            .engine
+            .admit(peer, &mut flow.lock().expect("connection flow"));
         if admission.rejected {
             let mut response = reply(StatusCode::TOO_MANY_REQUESTS, "Request rate exceeded\n");
             #[cfg(feature = "soak-attribution")]
@@ -191,8 +199,9 @@ pub(crate) async fn serve(
                     http.timer(TokioTimer::new())
                         .header_read_timeout(proxy.request_timeout)
                         .max_buf_size(32 * 1024);
+                    let flow = Mutex::new(Flow::default());
                     let connection = http.serve_connection(TokioIo::new(stream), service_fn(|request| async {
-                        Ok::<_, Infallible>(proxy.forward(addr.ip(), request).await)
+                        Ok::<_, Infallible>(proxy.forward(addr.ip(), &flow, request).await)
                     }));
                     tokio::pin!(connection);
                     tokio::select! {

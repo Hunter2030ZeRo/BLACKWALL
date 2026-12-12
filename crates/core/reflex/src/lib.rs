@@ -10,7 +10,7 @@ pub use parallel::{AgentFinding, AgentRole, AgentStatus, ParallelAgent};
 use std::hash::{BuildHasher, RandomState};
 use std::net::IpAddr;
 
-use blackwall_event::Pressure;
+use blackwall_event::{Pressure, TrafficWindow};
 use blackwall_policy::{Action, Budget, Decision, Policy};
 use serde::Serialize;
 
@@ -35,6 +35,52 @@ pub enum LeaseResult {
     StaleEvidence,
     UntrackedPeer,
     AlreadyActive,
+}
+
+/// One tracker per accepted transport connection. It has no admission credit.
+/// Requests spaced at <= half the peer rate can claim priority after two gaps.
+/// Three consecutive gaps above the peer rate mark a competing fast flow.
+#[derive(Default)]
+pub struct Flow {
+    last_ms: Option<u64>,
+    paced: u8,
+    fast: u8,
+}
+
+#[derive(Default)]
+enum Pace {
+    #[default]
+    Unknown,
+    Paced,
+    Fast,
+}
+
+impl Flow {
+    fn observe(&mut self, now: u64, budget: Budget) -> Pace {
+        let Some(last) = self.last_ms.replace(now) else {
+            return Pace::Unknown;
+        };
+        let units = now
+            .saturating_sub(last)
+            .saturating_mul(u64::from(budget.per_second));
+        self.paced = if units >= 2_000 {
+            self.paced.saturating_add(1)
+        } else {
+            0
+        };
+        self.fast = if units < 1_000 {
+            self.fast.saturating_add(1)
+        } else {
+            0
+        };
+        if self.paced >= 2 {
+            Pace::Paced
+        } else if self.fast >= 3 {
+            Pace::Fast
+        } else {
+            Pace::Unknown
+        }
+    }
 }
 
 pub struct Reflex {
@@ -63,6 +109,15 @@ impl Reflex {
     }
 
     pub fn admit(&mut self, addr: IpAddr, now_ms: u64) -> Admission {
+        self.admit_with_pace(addr, now_ms, Pace::Unknown)
+    }
+
+    pub fn admit_flow(&mut self, addr: IpAddr, now_ms: u64, flow: &mut Flow) -> Admission {
+        let pace = flow.observe(now_ms, self.policy.rules().per_peer);
+        self.admit_with_pace(addr, now_ms, pace)
+    }
+
+    fn admit_with_pace(&mut self, addr: IpAddr, now_ms: u64, pace: Pace) -> Admission {
         let addr = addr.to_canonical();
         let rules = self.policy.rules();
         let set = self.hash.hash_one(addr) as usize & (self.sets.len() - 1);
@@ -78,11 +133,14 @@ impl Reflex {
         }) {
             slot.insert(Peer::new(Some(addr), rules.per_peer, now_ms))
         } else {
-            return self
-                .overflow
-                .admit(rules.overflow, self.policy.reject_excess(), now_ms);
+            return self.overflow.admit(
+                rules.overflow,
+                self.policy.reject_excess(),
+                now_ms,
+                Pace::Unknown,
+            );
         };
-        peer.admit(rules.per_peer, self.policy.reject_excess(), now_ms)
+        peer.admit(rules.per_peer, self.policy.reject_excess(), now_ms, pace)
     }
 
     pub fn tighten(&mut self, addr: IpAddr, evidence_ms: u64, now_ms: u64) -> LeaseResult {
@@ -171,6 +229,11 @@ struct Peer {
     created_ms: u64,
     excess: [Option<u64>; 2],
     bucket: Bucket,
+    offered: Bucket,
+    paced_until_ms: u64,
+    window_start_ms: u64,
+    requests: u32,
+    over_budget: u32,
     sample_after_ms: u64,
     lease: Option<Lease>,
 }
@@ -182,33 +245,53 @@ impl Peer {
             created_ms: now_ms,
             excess: [None; 2],
             bucket: Bucket::new(budget, now_ms),
+            offered: Bucket::new(budget, now_ms),
+            paced_until_ms: 0,
+            window_start_ms: now_ms,
+            requests: 0,
+            over_budget: 0,
             sample_after_ms: now_ms,
             lease: None,
         }
     }
 
-    fn admit(&mut self, baseline: Budget, enforce: bool, now_ms: u64) -> Admission {
-        let baseline_ok = self.bucket.available(baseline, now_ms);
+    fn admit(&mut self, baseline: Budget, enforce: bool, now_ms: u64, pace: Pace) -> Admission {
+        if matches!(pace, Pace::Paced) {
+            self.paced_until_ms = now_ms.saturating_add(SAMPLE_MS);
+        }
+        let paced_flow_recent = self.paced_until_ms > now_ms;
+        let reserve = paced_flow_recent && matches!(pace, Pace::Fast);
+        // Measure the raw IP quota independently of both priority and leases.
+        // Neither control can manufacture evidence for its own renewal.
+        if now_ms.saturating_sub(self.window_start_ms) > PRESSURE_MS {
+            self.window_start_ms = now_ms;
+            self.requests = 0;
+            self.over_budget = 0;
+        }
+        self.requests = self.requests.saturating_add(1);
+        let excess = !self.offered.available(baseline, now_ms, false);
+        if excess {
+            self.over_budget = self.over_budget.saturating_add(1);
+        } else {
+            self.offered.spend();
+        }
+        let baseline_ok = self.bucket.available(baseline, now_ms, reserve);
         let mut active = self.lease.as_mut().filter(|lease| lease.until_ms > now_ms);
-        // The live bucket spends only on admission. Replay the original budget
-        // through a lease so its own rejections cannot create fresh evidence.
+        // Compare model decisions with the same fair scheduler without a lease.
         let mut model_baseline_rejected = None;
-        let excess = if let Some(lease) = active.as_deref_mut() {
-            let available = lease.baseline.available(baseline, now_ms);
+        if let Some(lease) = active.as_deref_mut().filter(|lease| lease.model) {
+            let available = lease.baseline.available(baseline, now_ms, reserve);
             if available {
                 lease.baseline.spend();
             }
-            model_baseline_rejected = lease.model.then_some(!available);
-            !available
-        } else {
-            !baseline_ok
-        };
+            model_baseline_rejected = Some(!available);
+        }
         if excess && self.excess[1].is_none_or(|last| now_ms.saturating_sub(last) >= SAMPLE_MS) {
             self.excess = [self.excess[1], Some(now_ms)];
         }
         let lease_ok = match active {
             Some(lease) => {
-                if baseline_ok && lease.bucket.available(lease.budget, now_ms) {
+                if baseline_ok && lease.bucket.available(lease.budget, now_ms, reserve) {
                     lease.bucket.spend();
                     true
                 } else {
@@ -226,11 +309,23 @@ impl Peer {
         }
 
         let rejected = enforce;
-        let signal = (now_ms >= self.sample_after_ms).then(|| {
+        let signal = (excess && now_ms >= self.sample_after_ms).then(|| {
             self.sample_after_ms = now_ms.saturating_add(SAMPLE_MS);
+            let traffic = TrafficWindow {
+                elapsed_ms: now_ms.saturating_sub(self.window_start_ms),
+                requests: self.requests,
+                over_budget: self.over_budget,
+                budget_per_second: baseline.per_second,
+                burst: baseline.burst,
+                paced_flow_recent,
+            };
+            self.window_start_ms = now_ms;
+            self.requests = 0;
+            self.over_budget = 0;
             Pressure {
                 peer: self.addr,
                 rejected,
+                traffic: self.addr.map(|_| traffic),
             }
         });
         Admission {
@@ -265,14 +360,20 @@ impl Bucket {
         }
     }
 
-    fn available(&mut self, budget: Budget, now_ms: u64) -> bool {
+    fn available(&mut self, budget: Budget, now_ms: u64, reserve: bool) -> bool {
         let elapsed = now_ms.saturating_sub(self.updated_ms);
         self.updated_ms = self.updated_ms.max(now_ms);
         self.credit = self
             .credit
             .saturating_add(elapsed.saturating_mul(u64::from(budget.per_second)))
             .min(u64::from(budget.burst) * 1_000);
-        self.credit >= 1_000
+        // Protect one existing token, never issue a second IP allowance.
+        self.credit
+            >= if reserve && budget.burst > 1 {
+                2_000
+            } else {
+                1_000
+            }
     }
 
     fn spend(&mut self) {

@@ -1,7 +1,7 @@
 use std::net::{IpAddr, Ipv4Addr};
 
 use blackwall_policy::{AgentLimit, Budget, Mode, Policy, Rules};
-use blackwall_reflex::{LeaseResult, Reflex};
+use blackwall_reflex::{Flow, LeaseResult, Reflex};
 
 const PEER: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 const LIMIT: AgentLimit = AgentLimit {
@@ -33,6 +33,90 @@ fn enforcing() -> Reflex {
         1,
     )
     .unwrap()
+}
+
+#[test]
+fn paced_flow_keeps_a_share_during_pressure_and_both_kinds_of_lease() {
+    for model in [false, true] {
+        let mut policy = rules(
+            Mode::Enforce,
+            Some(AgentLimit {
+                budget: Budget {
+                    per_second: 5,
+                    burst: 5,
+                },
+                duration_ms: 8_000,
+            }),
+        );
+        policy.per_peer = Budget {
+            per_second: 20,
+            burst: 30,
+        };
+        let mut reflex = Reflex::new(Policy::compile(policy, false).unwrap(), 1).unwrap();
+        let mut fast = Flow::default();
+        let mut paced = Flow::default();
+        let mut allowed = 0;
+        let mut during = 0;
+        let mut protected = 0;
+        let mut compared = 0;
+        let mut trigger = None;
+        for step in 0..720 {
+            let now = step * 1_000 / 60;
+            if now == 3000 {
+                if model {
+                    assert!(matches!(
+                        reflex.revalidate_and_tighten(PEER, trigger.unwrap(), now),
+                        LeaseResult::Revalidated { .. }
+                    ));
+                } else {
+                    assert!(matches!(
+                        reflex.tighten(PEER, trigger.unwrap(), now),
+                        LeaseResult::Applied { .. }
+                    ));
+                }
+            }
+            let result = reflex.admit_flow(PEER, now, &mut fast);
+            if result.rejected && result.model_baseline_rejected == Some(false) {
+                compared += 1;
+            }
+            if let Some(pressure) = result.signal {
+                trigger = Some(now);
+                let window = pressure.traffic.unwrap();
+                assert!(window.over_budget > 0 && window.over_budget <= window.requests);
+                assert!(window.paced_flow_recent);
+            }
+            let mut admitted = u64::from(!result.rejected);
+            if step % 15 == 0 {
+                let result = reflex.admit_flow(PEER, now, &mut paced);
+                assert_ne!(result.model_baseline_rejected, Some(true));
+                if !result.rejected {
+                    protected += 1;
+                    admitted += 1;
+                }
+            }
+            allowed += admitted;
+            assert!(allowed <= 30 + now * 20 / 1000);
+            if (3000..11000).contains(&now) {
+                during += admitted;
+                assert!(during <= 5 + (now - 3000) * 5 / 1000);
+            }
+        }
+        assert_eq!(protected, 48);
+        assert_eq!(compared > 0, model);
+    }
+}
+
+#[test]
+fn new_connections_do_not_mint_tokens_or_split_the_ip_budget() {
+    let mut reflex = enforcing();
+    for now in [0, 1000] {
+        let mut accepted = 0;
+        for _ in 0..64 {
+            let admission = reflex.admit_flow(PEER, now, &mut Flow::default());
+            accepted += usize::from(!admission.rejected);
+        }
+        assert_eq!(accepted, 2);
+    }
 }
 
 fn burst(reflex: &mut Reflex, peer: IpAddr, at: u64) {

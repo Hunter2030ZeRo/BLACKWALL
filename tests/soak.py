@@ -274,6 +274,7 @@ class Arm:
                     review = {
                         "event": event["id"], "trigger": event["caused_by"],
                         "peer": rec["peer"],
+                        "peer_window": trigger["signal"].get("traffic") if trigger else None,
                         "elapsed_ms": event["at_ms"] - trigger["at_ms"] if trigger else None,
                         "action": rec["action"], "decision": event["decision"],
                     }

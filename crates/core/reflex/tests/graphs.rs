@@ -40,6 +40,7 @@ fn pressure(at_ms: u64) -> Signal {
         kind: SignalKind::Pressure(Pressure {
             peer: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
             rejected: true,
+            traffic: None,
         }),
     }
 }

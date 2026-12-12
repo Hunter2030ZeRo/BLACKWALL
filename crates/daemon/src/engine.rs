@@ -10,7 +10,7 @@ use blackwall_event::{AssetId, IntegritySource, Signal, SignalKind, SystemIntegr
 use blackwall_graph::{EventId, EventKind, Execution, Rationale, StateGraph};
 use blackwall_policy::{Action, Decision, Policy, Rules};
 use blackwall_reflex::Agent;
-use blackwall_reflex::{Admission, LeaseResult, Reflex};
+use blackwall_reflex::{Admission, Flow, LeaseResult, Reflex};
 use serde::Serialize;
 use tokio::sync::{mpsc, oneshot};
 
@@ -105,14 +105,11 @@ impl Engine {
         self.epoch.elapsed().as_millis() as u64
     }
 
-    pub fn admit(&self, peer: IpAddr) -> Admission {
+    pub fn admit(&self, peer: IpAddr, flow: &mut Flow) -> Admission {
+        let mut fast = self.fast.lock().expect("fast path lock");
         let now = self.now();
-        let admission = self
-            .fast
-            .lock()
-            .expect("fast path lock")
-            .reflex
-            .admit(peer, now);
+        let admission = fast.reflex.admit_flow(peer, now, flow);
+        drop(fast);
         if admission.rejected {
             self.rejected.fetch_add(1, Relaxed);
         } else {
@@ -344,7 +341,7 @@ pub(crate) fn spawn(
                     propose(&engine, &mut graph, rec, signal, trigger, &proposals);
                 }
                 if let Some(controller) = &mut cerebral {
-                    controller.submit(&graph, engine.asset, signal, trigger, &engine.queue);
+                    controller.submit(&graph, &engine, signal, trigger);
                 }
             }
             if let Some(controller) = cerebral {
@@ -486,12 +483,12 @@ mod tests {
         .unwrap();
 
         let peer = |number| IpAddr::V4(Ipv4Addr::new(192, 0, 2, number));
-        assert!(!engine.admit(peer(1)).rejected);
-        assert!(engine.admit(peer(1)).rejected);
+        assert!(!engine.admit(peer(1), &mut Flow::default()).rejected);
+        assert!(engine.admit(peer(1), &mut Flow::default()).rejected);
         entered_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         engine.upstream(SystemIntegrity::Nominal);
-        assert!(!engine.admit(peer(2)).rejected);
-        assert!(engine.admit(peer(2)).rejected);
+        assert!(!engine.admit(peer(2), &mut Flow::default()).rejected);
+        assert!(engine.admit(peer(2), &mut Flow::default()).rejected);
         assert_eq!(engine.metrics().dropped_messages, 1);
         drop(resume_tx);
         drop(engine);

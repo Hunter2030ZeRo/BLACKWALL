@@ -1,11 +1,11 @@
 //! Owned by the graph thread. Model I/O runs on an isolated Tokio runtime.
 use blackwall_cerebral::{Config, Coordinator, Failure, Incident, Review};
-use blackwall_event::{AssetId, Signal, SignalKind, SystemIntegrity};
+use blackwall_event::{Signal, SignalKind, SystemIntegrity};
 use blackwall_graph::{EventId, Rationale, Recommendation, StateGraph};
 use serde::Serialize;
-use tokio::{runtime::Runtime, sync::mpsc};
+use tokio::runtime::Runtime;
 
-use crate::engine::Message;
+use crate::engine::{Engine, Message};
 
 pub struct Settings {
     coordinator: Coordinator,
@@ -88,10 +88,9 @@ impl Controller {
     pub fn submit(
         &mut self,
         graph: &StateGraph,
-        protected: AssetId,
+        engine: &Engine,
         signal: Signal,
         trigger: EventId,
-        queue: &mpsc::Sender<Message>,
     ) {
         if let SignalKind::Integrity { integrity, .. } = signal.kind
             && !integrity.impaired()
@@ -103,7 +102,10 @@ impl Controller {
             status.skipped += 1;
             return;
         }
-        let incident = Incident::capture(graph, protected, signal);
+        let mut incident = Incident::capture(graph, engine.asset, signal);
+        if self.settings.allow_rate_limit {
+            incident.temporary_limit = engine.policy.rules().agent_limit;
+        }
         let repeated = incident.repeated_peer();
         self.next_ms = signal.at_ms.saturating_add(self.settings.interval_ms);
         status.running = true;
@@ -113,7 +115,7 @@ impl Controller {
         status.review = None;
         status.error = None;
         let generation = status.generation;
-        let queue = queue.downgrade();
+        let queue = engine.queue.downgrade();
         let model = self.settings.coordinator.clone();
         self.runtime.spawn(async move {
             let result = tokio::spawn(async move { model.review(incident).await })
