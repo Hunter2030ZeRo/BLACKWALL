@@ -30,6 +30,8 @@ struct Config {
     limits: Limits,
     #[serde(default)]
     dashboard: Option<DashboardConfig>,
+    #[serde(default)]
+    cerebral: Option<blackwall_cerebral::Config>,
 }
 
 #[derive(Deserialize)]
@@ -75,10 +77,12 @@ pub(crate) struct Compiled {
     pub graph: StateGraph,
     pub reflex: Reflex,
     pub dashboard: Option<Dashboard>,
+    pub cerebral: Option<crate::model::Settings>,
+    pub config_path: std::path::PathBuf,
 }
 
-impl Compiled {
-    pub fn read(config: &Path) -> Result<Self> {
+impl Config {
+    fn read(config: &Path) -> Result<Self> {
         const MAX_CONFIG: usize = 128 * 1024;
         let mut content = Vec::new();
         File::open(config)?
@@ -87,7 +91,20 @@ impl Compiled {
         if content.len() > MAX_CONFIG {
             return Err(invalid("configuration exceeds 128 KiB").into());
         }
-        let parsed: Config = serde_json::from_slice(&content)?;
+        Ok(serde_json::from_slice(&content)?)
+    }
+}
+
+pub fn read_cerebral(path: &Path) -> Result<Option<crate::model::Settings>> {
+    Config::read(path)?
+        .cerebral
+        .map(crate::model::Settings::build)
+        .transpose()
+}
+
+impl Compiled {
+    pub fn read(config: &Path) -> Result<Self> {
+        let parsed = Config::read(config)?;
         let graph = AssetGraph::new(parsed.assets, parsed.dependencies).map_err(invalid)?;
         let protected = graph
             .asset(parsed.protected_asset)
@@ -138,6 +155,11 @@ impl Compiled {
             .map(|dashboard| Dashboard::load(dashboard, config))
             .transpose()?;
         Ok(Self {
+            config_path: config.to_owned(),
+            cerebral: parsed
+                .cerebral
+                .map(crate::model::Settings::build)
+                .transpose()?,
             listener: parsed.listener,
             upstream: parsed.upstream,
             upstream_host,

@@ -63,7 +63,7 @@
           </div>
           <div class="metric workers">
             <svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg>
-            <div><span>Active agents</span><strong id="metric-agents">—</strong><small id="recent-agents">Defense analysis</small></div>
+            <div><span>Active Reflex agents</span><strong id="metric-agents">—</strong><small id="recent-agents">Defense analysis</small></div>
           </div>
           <div class="metric assets">
             <svg class="icon" aria-hidden="true"><use href="#i-server"/></svg>
@@ -82,8 +82,18 @@
           </section>
 
           <section class="pane agents-pane" aria-labelledby="agent-title">
-            <h2 id="agent-title">Parallel agents</h2>
+            <h2 id="agent-title">Reflex agents</h2>
             <ul class="agent-list" id="agent-list"><li class="empty">Agent status will appear here.</li></ul>
+          </section>
+
+          <section class="pane model-pane" id="model-pane" aria-labelledby="model-title" hidden>
+            <div class="pane-head">
+              <h2 id="model-title">Cerebral review</h2>
+              <div id="model-state"></div>
+            </div>
+            <p id="model-info"></p>
+            <p id="model-result"></p>
+            <ul class="agent-list" id="model-findings"></ul>
           </section>
 
           <section class="pane recent-pane" aria-labelledby="recent-title">

@@ -4,6 +4,7 @@ mod config;
 mod control;
 mod dashboard;
 mod engine;
+mod model;
 mod proxy;
 
 use std::io;
@@ -72,6 +73,7 @@ async fn run(
 ) -> Result<(io::Result<()>, JoinHandle<()>)> {
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut reload = signal(SignalKind::hangup())?;
     let listener = TcpListener::bind(config.listener).await?;
     let address = listener.local_addr()?;
     let (_socket_path, control) = control::SocketPath::bind(socket)?;
@@ -107,7 +109,31 @@ async fn run(
         agent,
         messages,
         proposals,
+        config.cerebral,
     )?;
+
+    let queue = engine.queue.downgrade();
+    let path = Arc::new(config.config_path);
+    tokio::spawn(async move {
+        while reload.recv().await.is_some() {
+            let path = Arc::clone(&path);
+            let settings =
+                tokio::task::spawn_blocking(move || config::read_cerebral(&path).map_err(|_| ()))
+                    .await;
+            let Ok(Ok(settings)) = settings else {
+                eprintln!("Invalid Cerebral reload, keeping previous configuration");
+                continue;
+            };
+            let Some(queue) = queue.upgrade() else { break };
+            if queue
+                .send(engine::Message::Reload(settings.map(Box::new)))
+                .await
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
 
     eprintln!(
         "BLACKWALL listening on {address} ({:?})",

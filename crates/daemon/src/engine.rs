@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
+use crate::model;
 use blackwall_event::{AssetId, IntegritySource, Signal, SignalKind, SystemIntegrity};
 use blackwall_graph::{EventId, EventKind, Execution, StateGraph};
 use blackwall_policy::{Action, Decision, Policy, Rules};
@@ -14,6 +15,8 @@ use serde::Serialize;
 use tokio::sync::{mpsc, oneshot};
 
 pub(crate) enum Message {
+    Reload(Option<Box<model::Settings>>),
+    Reviewed(Box<model::Completed>),
     Signal(Signal),
     Executed {
         proposal: Proposal,
@@ -216,15 +219,48 @@ pub(crate) fn spawn(
     mut agent: impl Agent,
     mut inbox: mpsc::Receiver<Message>,
     proposals: mpsc::Sender<Proposal>,
+    settings: Option<model::Settings>,
 ) -> std::io::Result<JoinHandle<()>> {
     thread::Builder::new()
         .name("blackwall-agent".into())
         .spawn(move || {
+            let mut generation = 1;
+            let mut cerebral = settings.and_then(|s| {
+                model::Controller::start(s, generation)
+                    .inspect_err(|_| eprintln!("Cerebral unavailable, continuing with Reflex"))
+                    .ok()
+            });
             while let Some(message) = inbox.blocking_recv() {
                 let Some(engine) = engine.upgrade() else {
                     break;
                 };
                 let (signal, reply) = match message {
+                    Message::Reload(settings) => {
+                        generation += 1;
+                        match settings
+                            .map(|s| model::Controller::start(*s, generation))
+                            .transpose()
+                        {
+                            Ok(updated) => {
+                                if let Some(previous) = std::mem::replace(&mut cerebral, updated) {
+                                    previous.shutdown();
+                                }
+                            }
+                            Err(_) => eprintln!(
+                                "Unable to reload Cerebral, keeping previous configuration"
+                            ),
+                        }
+                        continue;
+                    }
+                    Message::Reviewed(result) => {
+                        let (signal, trigger) = (result.signal, result.trigger);
+                        if let Some(controller) = &mut cerebral
+                            && let Some(rec) = controller.complete(&graph, *result, engine.now())
+                        {
+                            propose(&engine, &mut graph, rec, signal, trigger, &proposals);
+                        }
+                        continue;
+                    }
                     Message::Signal(signal) => (signal, None),
                     Message::Health { signal, reply } => (signal, Some(reply)),
                     Message::Executed {
@@ -247,6 +283,7 @@ pub(crate) fn spawn(
                             policy: Rules,
                             metrics: Metrics,
                             agents: &'a [blackwall_reflex::AgentStatus],
+                            cerebral: Option<&'a model::Status>,
                             activity: Vec<ActivityPoint>,
                             #[serde(flatten)]
                             graph: blackwall_graph::Snapshot<'a>,
@@ -257,6 +294,7 @@ pub(crate) fn spawn(
                                 policy: engine.policy.rules(),
                                 metrics: engine.metrics(),
                                 agents: agent.workers(),
+                                cerebral: cerebral.as_ref().map(|c| &c.status),
                                 activity: engine
                                     .activity
                                     .lock()
@@ -281,22 +319,27 @@ pub(crate) fn spawn(
                 if let Some(reply) = reply {
                     let _ = reply.send(());
                 }
-                assess(&engine, &mut graph, &mut agent, signal, trigger, &proposals);
+                if let Some(rec) = agent.assess(&graph, signal) {
+                    propose(&engine, &mut graph, rec, signal, trigger, &proposals);
+                }
+                if let Some(controller) = &mut cerebral {
+                    controller.submit(&graph, engine.asset, signal, trigger, &engine.queue);
+                }
+            }
+            if let Some(controller) = cerebral {
+                controller.shutdown();
             }
         })
 }
 
-fn assess(
+fn propose(
     engine: &Engine,
     graph: &mut StateGraph,
-    agent: &mut impl Agent,
+    recommendation: blackwall_graph::Recommendation,
     signal: Signal,
     trigger: EventId,
     proposals: &mpsc::Sender<Proposal>,
 ) {
-    let Some(recommendation) = agent.assess(graph, signal) else {
-        return;
-    };
     let matching_peer = matches!(signal.kind, SignalKind::Pressure(p)
         if p.peer.is_some() && p.peer == recommendation.peer);
     let mut decision = engine.policy.decide(
@@ -407,6 +450,7 @@ mod tests {
             SlowAgent { entered, resume },
             receive,
             propose,
+            None,
         )
         .unwrap();
 

@@ -37,7 +37,8 @@ pub(crate) fn traffic_finding(
     for record in recent {
         match record.kind {
             EventKind::Recommendation { recommendation, .. }
-                if recommendation.peer == pressure.peer
+                if !matches!(recommendation.rationale, Rationale::ModelReview)
+                    && recommendation.peer == pressure.peer
                     && (pressure.peer.is_some()
                         || matches!(recommendation.rationale, Rationale::SharedOverflow)) =>
             {

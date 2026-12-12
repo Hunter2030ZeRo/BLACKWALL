@@ -8,3 +8,10 @@ blackwall-event = { path = "../event" }
 blackwall-policy = { path = "../policy" }
 blackwall-graph = { path = "../graph" }
 serde.workspace = true
+serde_json.workspace = true
+tokio = { version = "1", features = ["rt", "time"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"], optional = true }
+
+[features]
+default = ["http"]
+http = ["dep:reqwest"]

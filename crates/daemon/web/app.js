@@ -124,6 +124,35 @@ function renderAgentList() {
     return row;
   });
   byId("agent-list").replaceChildren(...(rows.length ? rows : [element("li", "No worker status available.", "empty")]));
+  renderModel(snapshot?.cerebral);
+}
+function renderModel(state) {
+  byId("model-pane").hidden = !state;
+  const findings = byId("model-findings");
+  findings.replaceChildren();
+  if (!state) {
+    for (const id of ["model-info", "model-result", "model-state"]) setText(id, "");
+    return;
+  }
+  const result = state.review;
+  const label = state.running ? "Analyzing" : state.error ? "Failed" : result ? "Reviewed" : "Ready";
+  byId("model-state").replaceChildren(tag(label, state.error ? "bad" : result ? "good" : ""));
+  setText("model-info", [state.model, "Generation " + state.generation,
+    numbers.format(state.started) + " started", numbers.format(state.skipped) + " skipped",
+    numbers.format(state.failed) + " failed", state.allow_rate_limit ? "Policy gated" : "Advisory only"
+  ].join(" · "));
+  const summary = result ? "Proposed " + humanize(result.action) + " · " + result.summary
+    : state.error ? humanize(state.error) + " · Reflex continues independently."
+    : state.running ? "Review in progress" : "Waiting for a pressure or integrity signal.";
+  setText("model-result", (state.trigger ? "Event #" + state.trigger + " · " : "") + summary);
+  for (const item of result?.findings ?? []) {
+    const row = element("li", undefined, "agent-row");
+    const content = element("div");
+    content.append(element("strong", humanize(item.role) + " · " + item.model),
+      element("p", item.question), element("p", item.summary));
+    row.append(icon("layers"), content, tag(humanize(item.risk), item.risk === "elevated" ? "warn" : ""));
+    findings.append(row);
+  }
 }
 function eventType(record) { return record.signal?.kind ?? record.type; }
 function eventInfo(record) {

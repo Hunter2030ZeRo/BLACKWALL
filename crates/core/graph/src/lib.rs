@@ -1,13 +1,11 @@
 #![forbid(unsafe_code)]
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::net::IpAddr;
 
 use blackwall_event::{Asset, AssetId, Dependency, Signal, SignalKind, SystemIntegrity};
-use blackwall_policy::{Decision, SystemStatus, ThreatStatus};
+use blackwall_policy::{Action, Decision, SystemStatus, ThreatStatus};
 use serde::Serialize;
-
-use blackwall_policy::Action;
-use std::net::IpAddr;
 
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case", tag = "reason")]
@@ -15,6 +13,7 @@ pub enum Rationale {
     SharedOverflow,
     ImpairedAsset { asset: AssetId },
     RepeatedPressure,
+    ModelReview,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -231,6 +230,10 @@ impl StateGraph {
 
     pub fn events(&self) -> impl DoubleEndedIterator<Item = &EventRecord> {
         self.events.iter()
+    }
+
+    pub fn assets(&self) -> &AssetGraph {
+        &self.assets
     }
 
     pub fn impaired_asset(&self, asset: AssetId) -> Option<AssetId> {

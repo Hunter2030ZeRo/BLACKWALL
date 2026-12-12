@@ -51,7 +51,7 @@ class Upstream(http.server.BaseHTTPRequestHandler):
 
 
 @contextlib.contextmanager
-def service(mode, agent=False, unavailable=False, dashboard=False):
+def service(mode, agent=False, unavailable=False, dashboard=False, cerebral=None, started=None):
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Upstream) as upstream:
         thread = threading.Thread(target=upstream.serve_forever, daemon=True)
         thread.start()
@@ -70,6 +70,8 @@ def service(mode, agent=False, unavailable=False, dashboard=False):
                     destination = unused.getsockname()[1]
                 host = f"127.0.0.1:{destination}"
                 data.update(listener="127.0.0.1:0", upstream=host, upstream_host="managed.example")
+                if cerebral is not None:
+                    data["cerebral"] = cerebral
                 if dashboard:
                     token_path = base / "token"
                     token_path.write_text(DASHBOARD_TOKEN + "\n")
@@ -97,6 +99,8 @@ def service(mode, agent=False, unavailable=False, dashboard=False):
                             if not dashboard_match:
                                 raise RuntimeError(f"unexpected dashboard output: {address!r}")
                             dashboard_port = int(dashboard_match.group(1))
+                        if started:
+                            started(process, config)
                         yield int(match.group(1)), sock, dashboard_port
                     finally:
                         process.terminate()
