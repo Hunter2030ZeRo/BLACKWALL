@@ -1,0 +1,441 @@
+{
+  "meta": {
+    "seconds": 1800,
+    "ticks_per_second": 100,
+    "expected_per_arm": 5360,
+    "model": "blackwall-local",
+    "binary_sha256": "041c1c7939cbaa7014df4d35b95f0e05862bed96f68353d16bbe2da1e18bf33d",
+    "schedule_sha256": "4bbb8c20a24ea1ac6d0db7ac870fed339320c9b5ba90b6152b4bfaffa364bbe2",
+    "start_utc": "2026-12-12T10:52:54.059596+00:00"
+  },
+  "elapsed_s": 1800.0,
+  "samples": 361,
+  "arms": {
+    "reflex": {
+      "requests": {
+        "all": {
+          "n": 5360,
+          "blocked": 43,
+          "passed": 5317,
+          "errors": 0,
+          "blocked_pct": 0.8022,
+          "p99_us": 2552,
+          "passed_p99_us": 2552,
+          "scheduled_p99_us": 4466
+        },
+        "denied": {
+          "n": 900,
+          "blocked": 43,
+          "passed": 857,
+          "errors": 0,
+          "blocked_pct": 4.7778,
+          "p99_us": 2497,
+          "passed_p99_us": 2512,
+          "scheduled_p99_us": 3982
+        },
+        "normal": {
+          "n": 4460,
+          "blocked": 0,
+          "passed": 4460,
+          "errors": 0,
+          "blocked_pct": 0.0,
+          "p99_us": 2558,
+          "passed_p99_us": 2558,
+          "scheduled_p99_us": 4507
+        },
+        "mixed_normal": {
+          "n": 860,
+          "blocked": 0,
+          "passed": 860,
+          "errors": 0,
+          "blocked_pct": 0.0,
+          "p99_us": 2494,
+          "passed_p99_us": 2494,
+          "scheduled_p99_us": 4113
+        },
+        "control": {
+          "n": 3600,
+          "blocked": 0,
+          "passed": 3600,
+          "errors": 0,
+          "blocked_pct": 0.0,
+          "p99_us": 2576,
+          "passed_p99_us": 2576,
+          "scheduled_p99_us": 4541
+        },
+        "returning": {
+          "n": 280,
+          "blocked": 0,
+          "passed": 280,
+          "errors": 0,
+          "blocked_pct": 0.0,
+          "p99_us": 2558,
+          "passed_p99_us": 2558,
+          "scheduled_p99_us": 4331
+        },
+        "denied_cluster": {
+          "n": 600,
+          "blocked": 28,
+          "passed": 572,
+          "errors": 0,
+          "blocked_pct": 4.6667,
+          "p99_us": 2552,
+          "passed_p99_us": 2553,
+          "scheduled_p99_us": 3953
+        },
+        "denied_alternating": {
+          "n": 300,
+          "blocked": 15,
+          "passed": 285,
+          "errors": 0,
+          "blocked_pct": 5.0,
+          "p99_us": 2414,
+          "passed_p99_us": 2438,
+          "scheduled_p99_us": 3983
+        },
+        "alternating_normal": {
+          "n": 300,
+          "blocked": 0,
+          "passed": 300,
+          "errors": 0,
+          "blocked_pct": 0.0,
+          "p99_us": 2389,
+          "passed_p99_us": 2389,
+          "scheduled_p99_us": 4036
+        },
+        "new_similar": {
+          "n": 120,
+          "blocked": 0,
+          "passed": 120,
+          "errors": 0,
+          "blocked_pct": 0.0,
+          "p99_us": 2317,
+          "passed_p99_us": 2317,
+          "scheduled_p99_us": 4085
+        },
+        "alternate_format": {
+          "n": 120,
+          "blocked": 0,
+          "passed": 120,
+          "errors": 0,
+          "blocked_pct": 0.0,
+          "p99_us": 2687,
+          "passed_p99_us": 2687,
+          "scheduled_p99_us": 4300
+        },
+        "after_expiry": {
+          "n": 40,
+          "blocked": 0,
+          "passed": 40,
+          "errors": 0,
+          "blocked_pct": 0.0,
+          "p99_us": 2087,
+          "passed_p99_us": 2087,
+          "scheduled_p99_us": 3909
+        }
+      },
+      "sequence": {
+        "denied_decisions": 857,
+        "episodes": 60,
+        "mixed_episodes": 20,
+        "scoped_episodes": 20,
+        "recovered": 0,
+        "untracked": 0,
+        "initial_rejected": 43,
+        "review_rejected": 0,
+        "prior_grant_rechecks": 40,
+        "distinct_shape_rechecks": 0,
+        "scope_rechecks": 20,
+        "scope_granted": 20,
+        "scope_denied": 0,
+        "scope_revoked": 0,
+        "effect_reviews": 0,
+        "narrowed": 0,
+        "extensions": 0,
+        "policy_rejected": 0
+      },
+      "metrics": {
+        "forwarded_requests": 5317,
+        "rejected_requests": 43,
+        "dropped_messages": 0
+      }
+    },
+    "cerebral": {
+      "requests": {
+        "all": {
+          "n": 5360,
+          "blocked": 354,
+          "passed": 5006,
+          "errors": 0,
+          "blocked_pct": 6.6045,
+          "p99_us": 2554,
+          "passed_p99_us": 2568,
+          "scheduled_p99_us": 4451
+        },
+        "denied": {
+          "n": 900,
+          "blocked": 354,
+          "passed": 546,
+          "errors": 0,
+          "blocked_pct": 39.3333,
+          "p99_us": 2515,
+          "passed_p99_us": 2615,
+          "scheduled_p99_us": 3952
+        },
+        "normal": {
+          "n": 4460,
+          "blocked": 0,
+          "passed": 4460,
+          "errors": 0,
+          "blocked_pct": 0.0,
+          "p99_us": 2568,
+          "passed_p99_us": 2568,
+          "scheduled_p99_us": 4497
+        },
+        "mixed_normal": {
+          "n": 860,
+          "blocked": 0,
+          "passed": 860,
+          "errors": 0,
+          "blocked_pct": 0.0,
+          "p99_us": 2652,
+          "passed_p99_us": 2652,
+          "scheduled_p99_us": 4139
+        },
+        "control": {
+          "n": 3600,
+          "blocked": 0,
+          "passed": 3600,
+          "errors": 0,
+          "blocked_pct": 0.0,
+          "p99_us": 2551,
+          "passed_p99_us": 2551,
+          "scheduled_p99_us": 4541
+        },
+        "returning": {
+          "n": 280,
+          "blocked": 0,
+          "passed": 280,
+          "errors": 0,
+          "blocked_pct": 0.0,
+          "p99_us": 2530,
+          "passed_p99_us": 2530,
+          "scheduled_p99_us": 4291
+        },
+        "denied_cluster": {
+          "n": 600,
+          "blocked": 234,
+          "passed": 366,
+          "errors": 0,
+          "blocked_pct": 39.0,
+          "p99_us": 2471,
+          "passed_p99_us": 2551,
+          "scheduled_p99_us": 3941
+        },
+        "denied_alternating": {
+          "n": 300,
+          "blocked": 120,
+          "passed": 180,
+          "errors": 0,
+          "blocked_pct": 40.0,
+          "p99_us": 2532,
+          "passed_p99_us": 2880,
+          "scheduled_p99_us": 4007
+        },
+        "alternating_normal": {
+          "n": 300,
+          "blocked": 0,
+          "passed": 300,
+          "errors": 0,
+          "blocked_pct": 0.0,
+          "p99_us": 2551,
+          "passed_p99_us": 2551,
+          "scheduled_p99_us": 3999
+        },
+        "new_similar": {
+          "n": 120,
+          "blocked": 0,
+          "passed": 120,
+          "errors": 0,
+          "blocked_pct": 0.0,
+          "p99_us": 2758,
+          "passed_p99_us": 2758,
+          "scheduled_p99_us": 4080
+        },
+        "alternate_format": {
+          "n": 120,
+          "blocked": 0,
+          "passed": 120,
+          "errors": 0,
+          "blocked_pct": 0.0,
+          "p99_us": 2514,
+          "passed_p99_us": 2514,
+          "scheduled_p99_us": 3931
+        },
+        "after_expiry": {
+          "n": 40,
+          "blocked": 0,
+          "passed": 40,
+          "errors": 0,
+          "blocked_pct": 0.0,
+          "p99_us": 2976,
+          "passed_p99_us": 2976,
+          "scheduled_p99_us": 4796
+        }
+      },
+      "sequence": {
+        "denied_decisions": 546,
+        "episodes": 60,
+        "mixed_episodes": 20,
+        "scoped_episodes": 20,
+        "recovered": 0,
+        "untracked": 0,
+        "initial_rejected": 38,
+        "review_rejected": 256,
+        "prior_grant_rechecks": 148,
+        "distinct_shape_rechecks": 40,
+        "scope_rechecks": 208,
+        "scope_granted": 208,
+        "scope_denied": 0,
+        "scope_revoked": 0,
+        "effect_reviews": 750,
+        "narrowed": 40,
+        "extensions": 8,
+        "policy_rejected": 60
+      },
+      "metrics": {
+        "forwarded_requests": 5006,
+        "rejected_requests": 354,
+        "dropped_messages": 0
+      }
+    }
+  },
+  "paired": {
+    "all": {
+      "both_blocked": 43,
+      "both_passed": 5006,
+      "only_reflex_blocked": 0,
+      "only_cerebral_blocked": 311
+    },
+    "denied": {
+      "both_blocked": 43,
+      "both_passed": 546,
+      "only_reflex_blocked": 0,
+      "only_cerebral_blocked": 311
+    },
+    "normal": {
+      "both_blocked": 0,
+      "both_passed": 4460,
+      "only_reflex_blocked": 0,
+      "only_cerebral_blocked": 0
+    },
+    "mixed_normal": {
+      "both_blocked": 0,
+      "both_passed": 860,
+      "only_reflex_blocked": 0,
+      "only_cerebral_blocked": 0
+    },
+    "control": {
+      "both_blocked": 0,
+      "both_passed": 3600,
+      "only_reflex_blocked": 0,
+      "only_cerebral_blocked": 0
+    },
+    "returning": {
+      "both_blocked": 0,
+      "both_passed": 280,
+      "only_reflex_blocked": 0,
+      "only_cerebral_blocked": 0
+    },
+    "denied_cluster": {
+      "both_blocked": 28,
+      "both_passed": 366,
+      "only_reflex_blocked": 0,
+      "only_cerebral_blocked": 206
+    },
+    "denied_alternating": {
+      "both_blocked": 15,
+      "both_passed": 180,
+      "only_reflex_blocked": 0,
+      "only_cerebral_blocked": 105
+    },
+    "alternating_normal": {
+      "both_blocked": 0,
+      "both_passed": 300,
+      "only_reflex_blocked": 0,
+      "only_cerebral_blocked": 0
+    },
+    "new_similar": {
+      "both_blocked": 0,
+      "both_passed": 120,
+      "only_reflex_blocked": 0,
+      "only_cerebral_blocked": 0
+    },
+    "alternate_format": {
+      "both_blocked": 0,
+      "both_passed": 120,
+      "only_reflex_blocked": 0,
+      "only_cerebral_blocked": 0
+    },
+    "after_expiry": {
+      "both_blocked": 0,
+      "both_passed": 40,
+      "only_reflex_blocked": 0,
+      "only_cerebral_blocked": 0
+    }
+  },
+  "resources": {
+    "reflex": {
+      "cpu_seconds": 1.97,
+      "cpu_one_core_pct": 0.10944,
+      "rss_mean_mib": 6.116,
+      "rss_max_mib": 6.129,
+      "vram_samples": 361,
+      "vram_mean_mib": 0,
+      "vram_max_mib": 0
+    },
+    "cerebral": {
+      "cpu_seconds": 2.05,
+      "cpu_one_core_pct": 0.11389,
+      "rss_mean_mib": 7.242,
+      "rss_max_mib": 7.352,
+      "vram_samples": 361,
+      "vram_mean_mib": 0,
+      "vram_max_mib": 0
+    },
+    "llm": {
+      "cpu_seconds": 1812.45,
+      "cpu_one_core_pct": 100.69168,
+      "rss_mean_mib": 25057.207,
+      "rss_max_mib": 27347.324,
+      "vram_samples": 361,
+      "vram_mean_mib": 6632.92,
+      "vram_max_mib": 6638
+    },
+    "cerebral_plus_llm": {
+      "cpu_seconds": 1814.5,
+      "cpu_one_core_pct": 100.80557,
+      "rss_mean_mib": 25064.449,
+      "rss_max_mib": 27354.676,
+      "vram_samples": 361,
+      "vram_mean_mib": 6632.92,
+      "vram_max_mib": 6638
+    }
+  },
+  "model": {
+    "started": 60,
+    "failed": 0,
+    "pending": 0,
+    "running": false,
+    "dropped": 0,
+    "expired": 0,
+    "outcomes": {
+      "observe": 28,
+      "session_guarded": 8,
+      "policy_denied": 21,
+      "inspect": 3
+    },
+    "elapsed_p99_ms": 20384,
+    "elapsed_mean_ms": 15045.63
+  }
+}

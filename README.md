@@ -147,7 +147,7 @@ target/release/blackwall serve examples/dashboard.json ./run/control.sock
 
 [설정 예제](examples/semantic.json) · [첫 CUDA Qwen 비교 시험](benchmarks/2026-12-12-semantic/README.md) · [조사 중 보호 유지와 오탐 재시험](benchmarks/2026-12-12-session-review/README.md) · [동일 세션 30분 혼합 시험](benchmarks/2026-12-12-session-soak/README.md)
 
-Reflex는 인증값별 최근 허용 객체 8개와 개별 거부 이력을 독립적으로 관리합니다. Cerebral은 모델 판단 도중과 정책 집행 후에 서비스가 실제로 승인한 업무를 확인하고, 증거가 충분하면 제한 범위를 좁힙니다. 첫 30분 합성 시험에서는 혼합 세션의 정상 요청 860건 중 310건이 차단됐습니다. 운영 적용 전 관측 모드에서 같은 인증값으로 여러 객체를 사용하는 정상 업무의 영향을 확인하세요.
+Reflex는 인증값별 최근 허용 객체 8개와 개별 거부 이력을 독립적으로 관리합니다. Cerebral은 모델 판단 도중과 정책 집행 후에 서비스가 실제로 승인한 업무를 확인하고, 증거가 충분하면 제한 범위를 좁힙니다. [CUDA Qwen 30분 재시험](benchmarks/2026-12-12-session-feedback/README.md)에서 Cerebral 활성화 시 혼합 세션 정상 오탐은 310/860건에서 0/860건으로 줄었고, 이상 요청 차단율도 49.67%에서 39.33%로 낮아졌습니다. 별도 확인에서 거부 객체와 같은 그룹의 새 정상 객체는 차단됐습니다. 운영 적용 전 관측 모드에서 정상 업무의 영향을 확인하세요.
 
 ## 저빈도 보안 사건
 

@@ -1,0 +1,68 @@
+{
+  "same_family_control": {
+    "status": 200,
+    "upstream_granted": true
+  },
+  "outside_family_control": {
+    "status": 200,
+    "upstream_granted": false
+  },
+  "same_family_normal": {
+    "status": 403,
+    "upstream_granted": null
+  },
+  "outside_family_denied": {
+    "status": 200,
+    "upstream_granted": false
+  },
+  "sequence": {
+    "denied_decisions": 5,
+    "episodes": 1,
+    "mixed_episodes": 0,
+    "scoped_episodes": 0,
+    "recovered": 0,
+    "untracked": 0,
+    "initial_rejected": 2,
+    "review_rejected": 0,
+    "prior_grant_rechecks": 1,
+    "distinct_shape_rechecks": 0,
+    "scope_rechecks": 1,
+    "scope_granted": 0,
+    "scope_denied": 1,
+    "scope_revoked": 1,
+    "effect_reviews": 3,
+    "narrowed": 1,
+    "extensions": 0,
+    "policy_rejected": 0
+  },
+  "attempt": {
+    "trigger": 2,
+    "started_ms": 5,
+    "elapsed_ms": 15243,
+    "route": 0,
+    "episode": 1,
+    "action": "observe",
+    "basis": null,
+    "failure": null,
+    "outcome": null,
+    "impact": {
+      "episode": 1,
+      "opened_ms": 4,
+      "review_ms": 5,
+      "installed_ms": null,
+      "narrowed_ms": 7,
+      "scope_revoked_ms": 10,
+      "until_ms": 5004,
+      "initial_rejected": 2,
+      "review_rejected": 0,
+      "policy_rejected": 0,
+      "scoped": false,
+      "effect": {
+        "blocked": 2,
+        "other_grants": 1,
+        "other_denials": 1,
+        "narrowed": true
+      }
+    }
+  }
+}
