@@ -1,0 +1,39 @@
+{
+  "model": "blackwall-local",
+  "generation": 1,
+  "allow_rate_limit": false,
+  "started": 1,
+  "skipped": 0,
+  "failed": 0,
+  "running": false,
+  "trigger": 1,
+  "last_ms": 136760,
+  "error": null,
+  "review": {
+    "findings": [
+      {
+        "role": "traffic",
+        "model": "blackwall-local",
+        "question": "What is the current traffic volume and pattern to protected_service_id asset_1, given that zero pressure samples were recorded in the last 10 seconds — is this a genuine traffic drop or a sampling gap?",
+        "risk": "unclear",
+        "summary": "Zero pressure samples in the last 10 seconds cannot distinguish a genuine traffic drop from a sampling gap, as zero samples do not imply zero traffic; the degraded integrity of dependency asset_2 adds concern but the traffic role lacks sufficient data to confirm whether the absence of samples reflects a real cessation of traffic or a monitoring/sampling failure."
+      },
+      {
+        "role": "dependencies",
+        "model": "blackwall-local",
+        "question": "Is asset_2 showing degraded integrity due to an upstream dependency failure, or is the degradation originating within asset_2 itself?",
+        "risk": "unclear",
+        "summary": "No upstream dependency data is available for asset_2, so the origin of its degraded integrity cannot be determined; the degradation may be internal or externally caused, and the protected service asset_1 remains at unknown integrity with no pressure samples to assess downstream impact."
+      },
+      {
+        "role": "collateral",
+        "model": "blackwall-local",
+        "question": "Are any other assets or services sharing infrastructure or network paths with asset_2 that are also showing signs of degradation or anomaly?",
+        "risk": "unclear",
+        "summary": "No other assets or services sharing infrastructure or network paths with asset_2 are confirmed as degraded or anomalous in the available incident data, but the absence of observed collateral impact does not rule out undetected shared-path effects."
+      }
+    ],
+    "action": "inspect",
+    "summary": "Dependency asset_2 is confirmed degraded with unknown root cause, the protected service asset_1 has unknown integrity, and zero pressure samples are ambiguous between a genuine traffic drop and a sampling gap, warranting inspection of asset_2's integrity state and monitoring coverage."
+  }
+}

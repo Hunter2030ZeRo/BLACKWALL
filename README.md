@@ -9,16 +9,19 @@ flowchart LR
     Reflex -->|한도 초과| Limited["HTTP 429"]
     Reflex -. "표본 이벤트" .-> Graphs["에셋 그래프 · 상태·이벤트 그래프"]
     Upstream -. "응답 상태" .-> Graphs
-    Graphs --> Cerebral["Cerebral · 상관분석 에이전트"]
-    Cerebral --> Policy["Policy · 권한과 집행 범위"]
+    Graphs --> Rules["Reflex · 결정론적 병렬 분석"]
+    Graphs -. "관측 요약" .-> Cerebral["Cerebral · LLM 계획 및 병렬 위임"]
+    Rules --> Policy["Policy · 권한과 집행 범위"]
+    Cerebral --> Policy
     Policy -. "만료 시각이 있는 IP별 한도" .-> Reflex
     Graphs --> Socket["운영자용 Unix 소켓"]
 ```
 
 | 크레이트 | 역할 |
 | --- | --- |
-| `blackwall-reflex` | 네트워크 경로에서 고정 크기 IP 테이블과 토큰 버킷으로 요청을 판정합니다. 정상 트래픽의 판정에는 힙 할당이나 로그 기록이 없습니다. |
-| `blackwall-cerebral` | 코디네이터와 요청 압력·서비스 무결성·의존성 영향의 세 병렬 분석 워커를 제공합니다. 최근 10초 안에 같은 IP의 초과 표본이 세 건 이상이면 추가 대응을 검토합니다. 의존성 경로에 장애가 있거나 원본 IP를 특정할 수 없는 공용 버킷 이벤트에는 점검을 제안합니다. |
+| `blackwall-reflex` | 고정 크기 IP 테이블과 토큰 버킷으로 요청을 판정합니다. 별도 스레드에서 세 규칙 워커가 요청 압력·서비스 무결성·의존성 영향을 검사합니다. 최근 10초 안에 같은 IP의 초과 표본이 세 건 이상이면 추가 대응을 검토합니다. |
+| `blackwall-cerebral` | LLM 플래너가 사건별 질문을 만들고 2~3개의 전문 에이전트를 병렬 호출합니다. 보고서를 종합해 정책에 제안합니다. 설정이 없으면 모델을 호출하지 않습니다. |
+| `blackwall-graph` | 두 엔진이 공유하는 에셋·상태·이벤트 그래프와 제안 및 집행 기록을 정의합니다. |
 | `blackwall-policy` | 관측·집행 모드, 요청 예산, 에이전트가 적용 가능한 제한과 기간을 시작 시 검증합니다. 중요 서비스에는 관측 모드만 허용합니다. |
 | `blackwall-event`, `blackwall-daemon` | 공유 타입, HTTP/1 프록시, 제한된 큐, 실행기, 운영자 소켓을 제공합니다. |
 
@@ -65,11 +68,59 @@ target/release/blackwall serve examples/dashboard.json ./run/control.sock
 - 운영 화면에서 연결이 끊기면 마지막 스냅샷을 `Stale`로 표시합니다. 설정 변경과 의존 에셋 무결성 입력은 로컬 CLI에서 수행합니다.
 - 데스크톱 래퍼가 필요해지면 Weber를 사용합니다.
 
-## 병렬 분석과 집행
+## Reflex의 규칙 기반 분석
 
 코디네이터가 신호를 그래프에 기록하면 세 개의 고정 워커가 같은 읽기 전용 그래프 버전을 검사합니다. 요청 압력 분석은 동일 IP의 표본을 집계하고, 나머지 두 워커는 보호 중인 서비스와 도달 가능한 의존 에셋의 무결성을 각각 확인합니다. 워커들은 정책을 변경하거나 방어 조치를 직접 적용할 권한이 없습니다. 코디네이터는 제안 한 건을 정책에 제출하며, 장애가 확인되면 추가 제한 대신 점검을 선택합니다. 로컬에서 관측된 무결성 저하도 점검 제안으로 기록합니다.
 
 워커 수는 세 개로 고정되어 있습니다. 요청 처리 경로에서는 기존처럼 제한된 큐에 표본을 전달하고 처리를 계속합니다. 대시보드의 `Active`는 최근 30초 안에 관련 신호를 분석한 워커를 뜻합니다. 워커별 결과와 평가 횟수는 CLI와 웹 스냅샷의 `agents`에서 함께 볼 수 있습니다.
+
+## Cerebral의 LLM 분석
+
+[모델 연결 예제](examples/cerebral.json)는 관측 모드입니다. `planner.endpoint`에 전체 요청 URL을, `model`에 실제 서버의 모델 이름을 넣습니다. 예제는 로컬 서버의 `blackwall-local` 별칭을 사용합니다. 모델 파일과 추론 서버는 별도로 준비합니다.
+
+```sh
+cargo build --locked --release
+target/release/blackwall validate examples/cerebral.json
+python3 -B tests/live_model.py examples/cerebral.json
+```
+
+마지막 명령은 별도 루프백 서비스와 임시 데몬을 띄워 의존 에셋에 합성 장애 한 건을 기록합니다. 설정된 공급자에 실제 요청 4~5건을 보내므로 외부 유료 모델을 지정하면 비용이 발생할 수 있습니다. 운영 실행에는 `serve` 명령에서 설정 경로만 바꿉니다. [로컬 Qwen 실측 기록](benchmarks/2026-12-12-cerebral/README.md)에서 모델 실행 명령과 판단 결과를 볼 수 있습니다.
+
+### 공급자 선택과 교체
+
+- `chat_completions`는 Chat Completions 호환 응답의 `choices[0].message.content`를, [Ollama](https://docs.ollama.com/api/chat)의 `ollama`는 `message.content`를 사용합니다. 각 프로필은 `format`으로 `schema`(기본), `json`, `prompt`를 지원합니다. 서버의 구조화 출력 지원에 맞춰 선택합니다. 세 방식 모두 수신 후 동일한 타입 검증을 거칩니다.
+- 모델별 인증은 `api_key_env`에 미리 데몬 환경에 넣어 둔 Bearer 키의 **변수 이름**을 적습니다. 원격 주소는 HTTPS로 제한합니다. 숫자 루프백에는 HTTP를 허용합니다. URL의 인증 정보·쿼리·프래그먼트는 거부하고 HTTP 리다이렉트와 환경 프록시는 사용하지 않습니다.
+- `cerebral.workers`에 역할별 프로필을 지정하면 해당 역할의 API와 모델을 별도로 선택할 수 있습니다. 생략한 역할은 플래너 프로필을 따릅니다. 다음은 `cerebral` 안에 추가할 예시입니다.
+
+```json
+"workers": {
+  "traffic": {
+    "api": "ollama",
+    "endpoint": "http://127.0.0.1:11434/api/chat",
+    "model": "local-traffic"
+  },
+  "integrity": {
+    "api": "chat_completions",
+    "endpoint": "https://inference.example/v1/chat/completions",
+    "api_key_env": "BLACKWALL_INTEGRITY_KEY",
+    "model": "service-review",
+    "format": "json"
+  }
+}
+```
+
+실행 중에는 설정 파일을 교체한 뒤 데몬에 `kill -HUP <PID>`를 보냅니다. 새 설정에서 `cerebral`만 다시 적용하며 이전 세대의 진행 중인 분석을 취소합니다. 파싱·프로필 검증 실패 시 기존 설정을 유지합니다. 서버 접속 여부는 다음 분석에서 확인합니다. `cerebral`을 제거하고 다시 읽으면 모델 분석이 꺼집니다. 정책과 리스너 변경은 재시작해야 합니다.
+
+### 조사와 집행 범위
+
+1. 요청 압력이나 무결성 저하가 기록되면 보호 서비스와 관측 에셋의 ID·상태, 직접 의존성 최대 16개, 간접 장애 여부와 최근 이벤트 최대 256개에서 집계한 10초간 압력 표본 수를 전달합니다. IP·에셋 이름·요청 본문·헤더는 모델에 보내지 않습니다. 외부 프로필 사용 시 요약된 운영 정보와 모델 간 질문·보고서가 해당 공급자에 전달됩니다.
+2. 플래너가 `traffic`, `integrity`, `dependencies`, `collateral` 중 2~3개를 선택하고 질문을 작성합니다. 각 모델이 독립적으로 평가한 결과를 다시 플래너에 전달합니다. 최종 제안은 관찰, 점검, 임시 요청 제한으로 한정됩니다. 점검은 운영자 검토용 기록입니다.
+3. 한 번에 한 사건만 분석합니다. `interval_ms`는 시작 간 최소 간격(1초~1시간), `timeout_ms`는 전체 조사의 시간 한도(250ms~5분)입니다. 진행 중이거나 간격 안에 들어온 신호는 LLM 대기열에 쌓지 않습니다. 모델 호출당 출력은 384토큰을 요청하고 응답 본문은 64 KiB, 모델 메시지는 8 KiB로 제한합니다. 시간 초과·오류·잘못된 출력은 제안 없이 끝납니다.
+4. 기본값 `allow_rate_limit: false`에서 LLM의 제한 제안은 거절됩니다. 허용하더라도 원래 신호의 동일 IP 표본이 10초 내 두 건 이상이고 서비스가 정상이어야 합니다. 기존 `policy.agent_limit`, 의존성 검사, Reflex의 2초 증거 유효기간이 그대로 적용됩니다. 지연된 응답으로 원래 관측 시각을 갱신할 수 없습니다. 모델이 IP나 예산을 지정하거나 명령을 실행할 수 없습니다.
+
+CLI와 대시보드의 `cerebral`에는 현재 세대, 모델, 조사·건너뜀·실패 건수와 최근 조사 결과가 나옵니다. 이벤트 그래프의 `model_review` 제안은 최초 신호에 연결됩니다. 신호가 이미 순환 버퍼에서 밀려났으면 제안을 집행하지 않습니다. 모델의 설명은 운영자가 원래 관측치와 대조해야 합니다.
+
+엣지 추론을 연결할 때는 [Provider](crates/core/cerebral/src/lib.rs)에서 모델 이름과 비동기 생성 함수를 구현하고 `Coordinator::new`에 주입합니다. 네이티브 추론은 취소 가능한 별도 실행 경로에서 처리해야 합니다. [인프로세스 테스트](crates/core/cerebral/tests/provider.rs)는 HTTP 없는 계약을 검증합니다. 특정 엣지 장치용 추론 런타임은 아직 포함하지 않습니다.
 
 ## 정책
 
@@ -82,7 +133,7 @@ target/release/blackwall serve examples/dashboard.json ./run/control.sock
 }
 ```
 
-추가 예산의 초당 요청 수는 기본 IP별 예산보다 엄격해야 하며, 제한 기간은 1~60초입니다. 실행기는 기존에 추적 중인 동일 IP에만 제한을 적용하고, 2초가 지난 증거나 적용 중인 제한의 연장을 거부합니다. 제한은 만료 시 기본 예산으로 복귀합니다. 범용 에이전트 확장 지점은 `blackwall_cerebral::Agent`와 `blackwall_daemon::serve_with_agent`입니다. 구현체는 그래프를 읽고 제안만 반환하며, 실제 조치는 데몬의 정책 검사를 통과합니다.
+추가 예산의 초당 요청 수는 기본 IP별 예산보다 엄격해야 하며, 제한 기간은 1~60초입니다. 실행기는 기존에 추적 중인 동일 IP에만 제한을 적용하고, 2초가 지난 증거나 적용 중인 제한의 연장을 거부합니다. 제한은 만료 시 기본 예산으로 복귀합니다. 규칙 엔진 확장 지점은 `blackwall_reflex::Agent`와 `blackwall_daemon::serve_with_agent`입니다. 구현체는 그래프를 읽고 제안만 반환하며, 실제 조치는 데몬의 정책 검사를 통과합니다.
 
 기본값은 IP 슬롯 4,096개(`peer_sets` 1,024), 이벤트 1,024개, 동시 인입 연결 256개입니다. `limits`에서 `peer_sets`, `event_capacity`, `max_connections`, `request_header_timeout_ms`(기본 5초), `upstream_header_timeout_ms`(기본 15초)를 설정합니다. 업스트림 시간 제한에는 응답 헤더가 오기 전의 요청 업로드 시간이 포함됩니다.
 
@@ -94,7 +145,9 @@ target/release/blackwall serve examples/dashboard.json ./run/control.sock
 cargo test --locked --workspace
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo run --locked --release -p blackwall-reflex --example latency
-python3 -B -m unittest discover -s tests -p test_loopback.py -v
+cargo test --locked -p blackwall-cerebral --no-default-features
+cargo build --locked --release
+python3 -B -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
 마이크로벤치마크는 인메모리 요청 판정만 측정합니다. p50과 p99는 각각 512회 판정을 묶어 측정한 2,000개 배치의 요청당 평균 시간 분포입니다. 루프백 테스트는 빌드된 릴리스 바이너리, 로컬 TCP, Unix 소켓을 사용합니다.
