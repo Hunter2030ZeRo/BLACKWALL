@@ -118,6 +118,10 @@ CUDA 시험은 CPU 시험의 `--local` 대신 표준 예약에서 `--cuda`, 직�
 
 ## 2026-12-12 배포 시험 결과
 
+[CUDA 추가 후 검증](https://github.com/Hunter2030ZeRo/BLACKWALL/tree/90b0d50b94d2363a8b116431f3052b6c16b3e651bf51a1d0712532a38fa2ccd7)에서 운영 이미지를 다시 빌드하고 `--cuda-direct`로 Qwen4-35B-A3B UD-IQ4_NL의 GPU 0 할당을 확인했습니다. 의존성·정상 사용자 영향 분석과 `inspect` 제안까지 19.3초가 걸렸습니다. 추론 컨테이너 중단 후 정상 200·한도 초과 429를 확인했습니다. BLACKWALL 단독 구성에서도 인증을 요구하는 모의 API 시험을 통과했습니다. [30분 혼합 부하 시험](../benchmarks/2026-12-12-compose-cuda/README.md)은 별도 시험 이미지로 수행했습니다.
+
+### CUDA 추가 전 CPU 및 API 검증
+
 [검증한 커밋](https://github.com/Hunter2030ZeRo/BLACKWALL/tree/d77c10f4adbf69cf5bc39db52e0885a47a87ad36d50e32702a3aea2ee087e208) 기준 Linux amd64, Docker Engine 29.10.1, Compose 5.8.1에서 실행했습니다. 실모델은 Qwen4-35B-A3B UD-IQ4_NL 두 조각을 CPU로 구동했습니다. 임시 서비스의 의존 에셋에 합성 장애 신호를 한 번 기록하고 이벤트 그래프에서 원본 신호와 연결된 `model_review` 제안을 확인했습니다.
 
 | 구성 | Compose 서비스 | 확인 결과 |
