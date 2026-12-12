@@ -591,6 +591,110 @@ mod tests {
 
     use super::*;
 
+    // No socket, model or upstream. Stress the real admission lock and route lookup
+    // with a fixed mix of known histories before the first probe becomes eligible.
+    #[test]
+    #[ignore = "run in release mode on an idle host"]
+    fn parallel_guard_cost() {
+        use blackwall_policy::{AgentLimit, Basis};
+        use std::sync::Barrier;
+        for threads in [1, 8] {
+            for install in [false, true] {
+                let budget = Budget {
+                    per_second: 1_000_000,
+                    burst: 1_000_000,
+                };
+                let policy = Policy::compile(
+                    Rules {
+                        mode: Mode::Enforce,
+                        per_peer: budget,
+                        overflow: budget,
+                        agent_limit: Some(AgentLimit {
+                            budget: Budget {
+                                per_second: 5,
+                                burst: 5,
+                            },
+                            duration_ms: 8000,
+                        }),
+                    },
+                    false,
+                )
+                .unwrap();
+                let (queue, mut inbox) = mpsc::channel(32);
+                let engine = Engine::new(
+                    AssetId(1),
+                    policy,
+                    Reflex::new(policy, 1024).unwrap(),
+                    queue,
+                    notice::Notices::new(Default::default()).unwrap(),
+                    vec![crate::config::AccessRoute {
+                        method: "GET".into(),
+                        path: "/fixture".into(),
+                    }],
+                );
+                let peer = |n| IpAddr::V4(Ipv4Addr::new(192, 0, 2, n));
+                for (n, tries) in [(1, 4), (2, 2)] {
+                    for _ in 0..tries {
+                        engine.response(SystemIntegrity::Nominal, Some(0), peer(n), 403, false);
+                    }
+                }
+                if install {
+                    while let Ok(msg) = inbox.try_recv() {
+                        if let Message::Signal(s) = msg
+                            && let SignalKind::Access(w) = s.kind
+                        {
+                            let plan = policy.guard_plan(w, Basis::MultiSource).unwrap();
+                            assert!(matches!(
+                                engine.guard(s, plan).1,
+                                Execution::GuardInstalled { .. }
+                            ));
+                        }
+                    }
+                }
+                let barrier = Barrier::new(threads);
+                let mut samples = thread::scope(|scope| {
+                    let jobs: Vec<_> = (0..threads)
+                        .map(|_| {
+                            scope.spawn(|| {
+                                let mut flows = [Flow::default(), Flow::default(), Flow::default()];
+                                let mut latencies = Vec::with_capacity(192_000 / threads);
+                                barrier.wait();
+                                for i in 0..192_000 / threads {
+                                    let n = i % 3;
+                                    let now = Instant::now();
+                                    let route = engine.route("GET", "/fixture");
+                                    let decision =
+                                        engine.admit_route(peer(1 + n as u8), &mut flows[n], route);
+                                    latencies.push(now.elapsed().as_nanos() as u64);
+                                    assert_eq!(decision.rejected, n == 0 || (install && n == 1));
+                                }
+                                latencies
+                            })
+                        })
+                        .collect();
+                    jobs.into_iter()
+                        .flat_map(|job| job.join().unwrap())
+                        .collect::<Vec<_>>()
+                });
+                let elapsed = engine.now();
+                assert!(
+                    elapsed < 1000,
+                    "repeat on an idle host before the probe interval"
+                );
+                samples.sort_unstable();
+                let stats = engine.guards()[0];
+                assert_eq!(stats.reflex_rejected, 64_000);
+                assert_eq!(stats.policy_rejected, if install { 64_000 } else { 0 });
+                println!(
+                    "guard-bench threads={threads} policy={install} n={} p50_ns={} p99_ns={} wall_ms={elapsed}",
+                    samples.len(),
+                    samples[samples.len() / 2 - 1],
+                    samples[samples.len() * 99 / 100 - 1]
+                );
+            }
+        }
+    }
+
     struct SlowAgent {
         entered: blocking::SyncSender<()>,
         resume: blocking::Receiver<()>,

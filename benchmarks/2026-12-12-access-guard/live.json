@@ -1,0 +1,108 @@
+{
+  "elapsed_s": 15.83,
+  "normal_200": 64,
+  "responses": {
+    "401": 128,
+    "429": 384
+  },
+  "guards": [
+    {
+      "upstream_denied": 128,
+      "reflex_rejected": 352,
+      "policy_rejected": 32,
+      "recovered": 0,
+      "untracked": 0,
+      "installed": 1,
+      "until_ms": 12567,
+      "last_effect": {
+        "episode": 1,
+        "start_ms": 10567,
+        "end_ms": 12567,
+        "after_end_ms": 14567,
+        "revoked": false,
+        "during": {
+          "upstream_success": 0,
+          "upstream_denied": 8,
+          "reflex_rejected": 32,
+          "policy_rejected": 32
+        },
+        "after": {
+          "upstream_success": 0,
+          "upstream_denied": 16,
+          "reflex_rejected": 48,
+          "policy_rejected": 0
+        }
+      }
+    }
+  ],
+  "cerebral": {
+    "model": "blackwall-local",
+    "generation": 1,
+    "allow_rate_limit": true,
+    "review_pressure": false,
+    "started": 1,
+    "skipped": 0,
+    "reflex_only": 0,
+    "coalesced": 9,
+    "dropped": 0,
+    "expired": 0,
+    "pending": 1,
+    "active_guard_skips": 1,
+    "attempts": [
+      {
+        "trigger": 2,
+        "started_ms": 252,
+        "elapsed_ms": 10315,
+        "route": 0,
+        "episode": 1,
+        "action": "guard_route",
+        "basis": "multi_source",
+        "failure": null,
+        "outcome": {
+          "result": "guard_installed",
+          "route": 0,
+          "until_ms": 12567,
+          "revalidated_ms": 10502
+        }
+      }
+    ],
+    "failed": 0,
+    "running": false,
+    "trigger": 2,
+    "last_ms": 10567,
+    "error": null,
+    "review": {
+      "basis": "multi_source",
+      "findings": [
+        {
+          "role": "traffic",
+          "model": "blackwall-local",
+          "question": "Are the 10 unauthorized requests from a single source or distributed across multiple origins targeting asset_1?",
+          "risk": "elevated",
+          "summary": "10 unauthorized requests with 2 repeat_peers indicate multiple sources, not a single origin, targeting asset_1."
+        },
+        {
+          "role": "dependencies",
+          "model": "blackwall-local",
+          "question": "Is asset_2's unknown integrity status contributing to asset_1's exposure or is it unrelated to the access trigger?",
+          "risk": "low",
+          "summary": "Asset_2's unknown status is unrelated; the access trigger involves 10 unauthorized requests with no dependency impairment identified."
+        },
+        {
+          "role": "collateral",
+          "model": "blackwall-local",
+          "question": "Do the 2 repeat peers show patterns consistent with coordinated denial versus benign retry or misconfiguration?",
+          "risk": "low",
+          "summary": "With zero confirmed peers, zero forbidden requests, and no pressure samples, the 2 repeat peers show no evidence of coordinated denial."
+        }
+      ],
+      "action": "guard_route",
+      "summary": "2 repeat_peers with 10 unauthorized requests meet multi_source threshold; service nominal, collateral low, temporary_limit available."
+    }
+  },
+  "metrics": {
+    "forwarded_requests": 192,
+    "rejected_requests": 384,
+    "dropped_messages": 0
+  }
+}

@@ -156,6 +156,35 @@ class Access(unittest.TestCase):
             self.assertEqual(state["attempts"][1]["action"], "inspect")
             self.assertEqual(state["failed"], 1)
 
+    def test_evidence_must_match_and_health_is_checked_at_commit(self):
+        for reason in ("invented_confirmation", "dependency_failure", "wrong_action"):
+            entered, release = threading.Event(), threading.Event()
+
+            def reply(body, context):
+                result = provider(body, context)
+                if "reports" in context:
+                    entered.set()
+                    release.wait(3)
+                    if reason == "invented_confirmation":
+                        result["basis"] = "confirmed"
+                    if reason == "wrong_action":
+                        result["action"] = "rate_limit"
+                return result
+
+            with self.subTest(reason=reason), fixture(reply) as (client, sock):
+                trigger(client)
+                self.assertTrue(entered.wait(2))
+                if reason == "dependency_failure":
+                    ctrl("integrity", sock, "2", "degraded")
+                release.set()
+                data = wait_for(sock, lambda s: len(s["attempts"]) > 0)
+                first = data["cerebral"]["attempts"][0]
+                if reason == "wrong_action":
+                    self.assertEqual(first["failure"], ["synthesis", "invalid_output"])
+                else:
+                    self.assertEqual(first["outcome"]["result"], "policy_denied")
+                self.assertEqual(data["access_guards"][0]["installed"], 0)
+
     def test_reload_revokes_policy(self):
         handles = []
         with fixture(started=lambda *a: handles.extend(a)) as (client, sock):

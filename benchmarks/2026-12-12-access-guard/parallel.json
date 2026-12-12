@@ -1,0 +1,34 @@
+[
+  {
+    "threads": 1,
+    "policy": false,
+    "n": 192000,
+    "p50_ns": 132,
+    "p99_ns": 164,
+    "wall_ms": 31
+  },
+  {
+    "threads": 1,
+    "policy": true,
+    "n": 192000,
+    "p50_ns": 105,
+    "p99_ns": 162,
+    "wall_ms": 30
+  },
+  {
+    "threads": 8,
+    "policy": false,
+    "n": 192000,
+    "p50_ns": 3350,
+    "p99_ns": 27329,
+    "wall_ms": 128
+  },
+  {
+    "threads": 8,
+    "policy": true,
+    "n": 192000,
+    "p50_ns": 2780,
+    "p99_ns": 25769,
+    "wall_ms": 116
+  }
+]
