@@ -7,9 +7,10 @@ use std::time::Instant;
 
 use crate::{model, notice};
 use blackwall_event::{AssetId, IntegritySource, Signal, SignalKind, SystemIntegrity};
-use blackwall_event::{ContractViolation, Finding, SecurityReport};
+use blackwall_event::{ContractViolation, Finding, SecurityReport, Sequence};
 use blackwall_graph::{EventId, EventKind, Execution, Rationale, StateGraph};
 use blackwall_policy::{Action, Decision, Policy, Rules};
+use blackwall_reflex::sequence;
 use blackwall_reflex::{AccessGuard, Admission, Flow, GuardStats, Install, LeaseResult, Reflex};
 use blackwall_reflex::{Agent, RouteSecurity};
 use serde::Serialize;
@@ -44,6 +45,7 @@ struct FastPath {
     reflex: Reflex,
     guards: Vec<AccessGuard>,
     security: Vec<RouteSecurity>,
+    sequences: Vec<sequence::Tracker>,
     upstream: SystemIntegrity,
     reported: SystemIntegrity,
 }
@@ -100,6 +102,10 @@ impl Engine {
             epoch: Instant::now(),
             fast: Mutex::new(FastPath {
                 reflex,
+                sequences: routes
+                    .iter()
+                    .map(|_| sequence::Tracker::default())
+                    .collect(),
                 security: vec![RouteSecurity::default(); routes.len()],
                 guards: routes.iter().map(|_| AccessGuard::default()).collect(),
                 upstream: SystemIntegrity::Unknown,
@@ -126,6 +132,59 @@ impl Engine {
 
     pub fn route_config(&self, route: u8) -> &crate::config::AccessRoute {
         &self.routes[route as usize]
+    }
+
+    pub fn forwarded(&self) {
+        self.forwarded.fetch_add(1, Relaxed);
+    }
+
+    pub fn rejected(&self) {
+        self.rejected.fetch_add(1, Relaxed);
+    }
+
+    pub fn decision(&self, route: u8, session: u64, object: u64, granted: bool) {
+        let mut fast = self.fast.lock().expect("fast path lock");
+        let now = self.now();
+        if let Some(s) = fast.sequences[route as usize].observe(
+            route,
+            session,
+            object,
+            granted,
+            now,
+            self.policy.reject_excess(),
+        ) {
+            self.emit(Message::Signal(Signal {
+                asset: self.asset,
+                at_ms: now,
+                kind: SignalKind::Sequence(s),
+            }));
+        }
+    }
+
+    pub fn reject_object(&self, route: u8, session: u64, object: u64) -> bool {
+        let mut fast = self.fast.lock().expect("fast path lock");
+        fast.sequences[route as usize].reject(session, object, self.now())
+    }
+
+    pub fn current_sequence(&self, s: Sequence) -> bool {
+        self.fast.lock().expect("fast path lock").sequences[s.route as usize].current(s, self.now())
+    }
+
+    fn guard_session(&self, s: Sequence) -> (u64, Execution) {
+        let mut fast = self.fast.lock().expect("fast path lock");
+        let now = self.now();
+        let result = if fast.upstream != SystemIntegrity::Nominal {
+            Execution::ImpairedUpstream
+        } else if fast.sequences[s.route as usize].extend(s, now) {
+            Execution::SessionGuarded {
+                route: s.route,
+                episode: s.episode,
+                until_ms: s.expires_ms,
+            }
+        } else {
+            Execution::StaleEvidence
+        };
+        (now, result)
     }
 
     pub fn violation(&self, event: ContractViolation) {
@@ -221,8 +280,6 @@ impl Engine {
         drop(fast);
         if admission.rejected {
             self.rejected.fetch_add(1, Relaxed);
-        } else {
-            self.forwarded.fetch_add(1, Relaxed);
         }
         if let Some(pressure) = admission.signal {
             self.emit(Message::Signal(Signal {
@@ -255,6 +312,9 @@ impl Engine {
         let mut fast = self.fast.lock().expect("fast path lock");
         fast.upstream = status;
         if status.impaired() {
+            for tracker in &mut fast.sequences {
+                tracker.revoke();
+            }
             for route in &mut fast.security {
                 route.revoke_extension();
             }
@@ -295,6 +355,9 @@ impl Engine {
 
     fn revoke_guards(&self) {
         let mut fast = self.fast.lock().expect("fast path lock");
+        for tracker in &mut fast.sequences {
+            tracker.revoke();
+        }
         for route in &mut fast.security {
             route.revoke_extension();
         }
@@ -318,6 +381,10 @@ impl Engine {
             recovered: s.recovered,
             untracked: s.untracked,
         }
+    }
+
+    fn security_snapshot(&self) -> Vec<RouteSecurity> {
+        self.fast.lock().expect("fast path lock").security.clone()
     }
 
     fn guards(&self) -> Vec<GuardStats> {
@@ -517,6 +584,7 @@ pub(crate) fn spawn(
                             agent_notice: notice::Snapshot,
                             access_guards: Vec<GuardStats>,
                             route_security: Vec<RouteSecurity>,
+                            sequences: Vec<sequence::Stats>,
                             agents: &'a [blackwall_reflex::AgentStatus],
                             cerebral: Option<&'a model::Status>,
                             activity: Vec<ActivityPoint>,
@@ -532,7 +600,8 @@ pub(crate) fn spawn(
                                 metrics: engine.metrics(),
                                 agent_notice: engine.notices.snapshot(),
                                 access_guards: engine.guards(),
-                                route_security: engine.fast.lock().expect("fast path lock").security.clone(),
+                                route_security: engine.security_snapshot(),
+                                sequences: engine.fast.lock().expect("fast path lock").sequences.iter().map(|t|t.stats).collect(),
                                 agents: agent.workers(),
                                 cerebral: cerebral.as_ref().map(|c| &c.status),
                                 activity: engine
@@ -628,7 +697,21 @@ fn propose(
         }
         _ => None,
     };
-    if plan.is_some() || hold.is_some() {
+    let session = match signal.kind {
+        SignalKind::Sequence(s)
+            if recommendation.action == Action::GuardSession
+                && matches!(recommendation.rationale, Rationale::ModelReview)
+                && controller.is_some_and(model::Controller::supports_session)
+                && signal.asset == engine.asset
+                && graph.impaired_asset(signal.asset).is_none()
+                && graph.integrity(signal.asset) == SystemIntegrity::Nominal
+                && engine.policy.permits_session(s, signal.at_ms) =>
+        {
+            Some(s)
+        }
+        _ => None,
+    };
+    if plan.is_some() || hold.is_some() || session.is_some() {
         decision = Decision::Allow;
     }
     let kind = EventKind::Recommendation {
@@ -636,6 +719,16 @@ fn propose(
         decision,
     };
     let event = graph.append(signal.asset, engine.now(), Some(trigger), kind)?;
+    if let Some(s) = session {
+        let (at, outcome) = engine.guard_session(s);
+        graph.append(
+            signal.asset,
+            at,
+            Some(event),
+            EventKind::Execution { outcome },
+        );
+        return Some(outcome);
+    }
     if let Some(report) = hold {
         let (at, outcome) = engine.extend(report);
         graph.append(
@@ -745,6 +838,7 @@ mod tests {
                     vec![crate::config::AccessRoute {
                         method: "GET".into(),
                         path: "/fixture".into(),
+                        semantic: None,
                         containment_ms: None,
                         request: None,
                         response: None,

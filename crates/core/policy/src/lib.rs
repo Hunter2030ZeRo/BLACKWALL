@@ -148,6 +148,14 @@ impl Policy {
         })
     }
 
+    pub fn permits_session(self, sequence: blackwall_event::Sequence, at: u64) -> bool {
+        self.reject_excess()
+            && !self.critical
+            && sequence.distinct_denied_objects >= 3
+            && sequence.span_ms <= 300_000
+            && at.checked_add(60_000) == Some(sequence.expires_ms)
+    }
+
     /// The operator sets the maximum duration before a report arrives.
     pub fn permits_hold(
         self,
@@ -167,7 +175,9 @@ impl Policy {
         match action {
             Action::Observe | Action::Inspect => Decision::Allow,
             Action::RateLimit if has_peer && self.rules.agent_limit.is_some() => Decision::Allow,
-            Action::HoldRoute | Action::GuardRoute | Action::RateLimit => Decision::Deny,
+            Action::GuardSession | Action::HoldRoute | Action::GuardRoute | Action::RateLimit => {
+                Decision::Deny
+            }
             Action::Block | Action::Isolate if self.critical => Decision::Deny,
             Action::Block | Action::Isolate | Action::Restore => Decision::RequireApproval,
         }

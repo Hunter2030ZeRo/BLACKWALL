@@ -14,6 +14,7 @@ pub struct Settings {
     interval_ms: u64,
     allow_rate_limit: bool,
     allow_containment: bool,
+    allow_session_guard: bool,
     review_pressure: bool,
 }
 
@@ -23,6 +24,7 @@ impl Settings {
             interval_ms: config.interval_ms,
             allow_rate_limit: config.allow_rate_limit,
             allow_containment: config.allow_containment,
+            allow_session_guard: config.allow_session_guard,
             review_pressure: config.review_pressure,
             coordinator: config.build()?,
         })
@@ -63,7 +65,8 @@ struct Pending {
 impl Pending {
     fn priority(&self) -> u8 {
         match self.signal.kind {
-            SignalKind::Security(_) => 3,
+            SignalKind::Security(_) => 4,
+            SignalKind::Sequence(_) => 3,
             SignalKind::Integrity { .. } => 2,
             SignalKind::Access(_) => 1,
             _ => 0,
@@ -77,6 +80,7 @@ pub struct Status {
     generation: u64,
     allow_rate_limit: bool,
     allow_containment: bool,
+    allow_session_guard: bool,
     review_pressure: bool,
     started: u64,
     skipped: u64,
@@ -118,6 +122,7 @@ impl Controller {
                 generation,
                 allow_rate_limit: settings.allow_rate_limit,
                 allow_containment: settings.allow_containment,
+                allow_session_guard: settings.allow_session_guard,
                 review_pressure: settings.review_pressure,
                 started: 0,
                 skipped: 0,
@@ -252,6 +257,7 @@ impl Controller {
             self.status.pending = self.pending.len();
             let eligible = match signal.kind {
                 SignalKind::Security(r) => engine.current_report(r),
+                SignalKind::Sequence(s) => engine.current_sequence(s),
                 SignalKind::Contract(_) => now.saturating_sub(signal.at_ms) <= 5000,
                 SignalKind::Access(w) => {
                     now.saturating_sub(signal.at_ms) <= 2000 && !engine.guard_active(w.route)
@@ -276,6 +282,15 @@ impl Controller {
         if let SignalKind::Access(w) = signal.kind {
             incident.prior = Some(engine.route_history(w.route));
         }
+        if let SignalKind::Sequence(s) = signal.kind
+            && self.settings.allow_session_guard
+            && engine.policy.permits_session(s, signal.at_ms)
+            && graph.integrity(signal.asset) == SystemIntegrity::Nominal
+            && graph.impaired_asset(signal.asset).is_none()
+            && started_ms < s.expires_ms
+        {
+            incident.session_guard_ms = Some(s.expires_ms - started_ms);
+        }
         if let SignalKind::Security(r) = signal.kind
             && self.settings.allow_containment
             && engine.policy.permits_hold(
@@ -291,7 +306,7 @@ impl Controller {
         if self.settings.allow_rate_limit
             && !matches!(
                 signal.kind,
-                SignalKind::Contract(_) | SignalKind::Security(_)
+                SignalKind::Sequence(_) | SignalKind::Contract(_) | SignalKind::Security(_)
             )
         {
             incident.temporary_limit = engine.policy.rules().agent_limit;
@@ -323,6 +338,15 @@ impl Controller {
                 let _ = tx.send(Message::Reviewed(Box::new(completed))).await;
             }
         });
+    }
+
+    pub fn supports_session(&self) -> bool {
+        self.settings.allow_session_guard
+            && self
+                .status
+                .review
+                .as_ref()
+                .is_some_and(Review::supports_hold)
     }
 
     pub fn supports_hold(&self) -> bool {
@@ -369,6 +393,7 @@ impl Controller {
         status.last_ms = Some(now);
         let (route, episode) = match finished.signal.kind {
             SignalKind::Access(w) => (Some(w.route), Some(w.episode)),
+            SignalKind::Sequence(s) => (Some(s.route), Some(s.episode)),
             SignalKind::Security(r) => (Some(r.route), Some(r.revision)),
             SignalKind::Contract(v) => (Some(v.route), None),
             _ => (None, None),

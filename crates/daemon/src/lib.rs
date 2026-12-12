@@ -7,6 +7,7 @@ mod engine;
 mod model;
 mod notice;
 mod proxy;
+mod semantic;
 
 use std::io;
 use std::path::Path;

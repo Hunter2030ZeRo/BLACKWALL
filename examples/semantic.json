@@ -1,0 +1,67 @@
+{
+  "listener": "127.0.0.1:8080",
+  "upstream": "127.0.0.1:8081",
+  "protected_asset": 1,
+  "access_routes": [
+    {
+      "method": "POST",
+      "path": "/records",
+      "semantic": {
+        "forbid_request": [
+          "privileged"
+        ],
+        "forbid_response": [
+          "private_note"
+        ],
+        "decisions": {
+          "object_key": "record",
+          "granted_key": "granted"
+        }
+      }
+    }
+  ],
+  "assets": [
+    {
+      "id": 1,
+      "name": "web",
+      "kind": "service"
+    },
+    {
+      "id": 2,
+      "name": "database",
+      "kind": "dependency",
+      "critical": true
+    }
+  ],
+  "dependencies": [
+    {
+      "source": 1,
+      "target": 2
+    }
+  ],
+  "policy": {
+    "mode": "enforce",
+    "per_peer": {
+      "per_second": 30,
+      "burst": 60
+    },
+    "overflow": {
+      "per_second": 500,
+      "burst": 1000
+    }
+  },
+  "cerebral": {
+    "planner": {
+      "api": "chat_completions",
+      "endpoint": "http://127.0.0.1:18976/v1/chat/completions",
+      "model": "blackwall-local",
+      "format": "schema"
+    },
+    "interval_ms": 1000,
+    "timeout_ms": 55000,
+    "allow_rate_limit": false,
+    "review_pressure": false,
+    "allow_containment": false,
+    "allow_session_guard": true
+  }
+}

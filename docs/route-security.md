@@ -1,5 +1,7 @@
 # 요청량과 무관한 경로 보호
 
+이 문서는 헤더 기반 규격 검사와 로컬 신고를 다룬다. 별도 신고 없이 본문과 행동 이력을 검사하는 방식은 [JSON 본문과 저빈도 행동 분석](semantic.md)을 참조한다.
+
 [비중요 서비스용 집행 예제](../examples/route-security.json)는 `POST /reports`의 JSON 요청과 응답을 검사한다. 실서비스에서는 먼저 `policy.mode`를 `observe`로 두고 정상 요청과 오류 응답이 규격을 만족하는지 확인한다. 외부 추론에는 [외부 API 예제](../examples/external-api.json)의 공급자 설정을 사용할 수 있다.
 
 ## 요청과 응답의 경계

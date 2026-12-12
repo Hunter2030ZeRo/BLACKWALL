@@ -2,6 +2,7 @@
 
 mod access;
 mod security;
+pub mod sequence;
 pub use security::RouteSecurity;
 mod agent;
 pub use access::{AccessGuard, GuardStats, Install};

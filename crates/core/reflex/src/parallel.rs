@@ -81,6 +81,7 @@ impl Agent for ParallelAgent {
                     SignalKind::Pressure(pressure) => Some(traffic_finding(graph, event, pressure)),
                     SignalKind::Integrity { .. }
                     | SignalKind::Access(_)
+                    | SignalKind::Sequence(_)
                     | SignalKind::Security(_)
                     | SignalKind::Contract(_) => None,
                 },

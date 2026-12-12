@@ -77,6 +77,7 @@ pub(crate) struct AccessRoute {
     pub path: String,
     pub request: Option<Contract>,
     pub response: Option<Contract>,
+    pub semantic: Option<crate::semantic::Rules>,
     pub containment_ms: Option<u64>,
 }
 
@@ -207,11 +208,12 @@ impl Compiled {
             .into());
         }
         if parsed.access_routes.iter().any(|r| {
-            r.containment_ms
-                .is_some_and(|ms| !(6000..=60000).contains(&ms))
+            r.semantic.as_ref().is_some_and(|s| !s.valid())
+                || r.containment_ms
+                    .is_some_and(|ms| !(6000..=60000).contains(&ms))
                 || r.request.iter().chain(&r.response).any(|c| !c.valid())
         }) {
-            return Err(invalid("invalid route contract (media_type or max_bytes 1..16777216) or containment_ms outside 6000..60000").into());
+            return Err(invalid("invalid semantic rules, route contract (media_type or max_bytes 1..16777216) or containment_ms outside 6000..60000").into());
         }
         let policy = Policy::compile(parsed.policy, protected.critical).map_err(invalid)?;
         let reflex = Reflex::new(policy, parsed.limits.peer_sets).map_err(invalid)?;

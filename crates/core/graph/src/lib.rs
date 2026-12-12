@@ -111,6 +111,11 @@ pub enum Execution {
         #[serde(skip_serializing_if = "Option::is_none")]
         revalidated_ms: Option<u64>,
     },
+    SessionGuarded {
+        route: u8,
+        episode: u64,
+        until_ms: u64,
+    },
     RouteHeld {
         route: u8,
         revision: u64,
@@ -205,7 +210,10 @@ impl StateGraph {
         )?;
         let state = self.current.get_mut(&signal.asset)?;
         match signal.kind {
-            SignalKind::Access(_) | SignalKind::Security(_) | SignalKind::Contract(_) => {}
+            SignalKind::Sequence(_)
+            | SignalKind::Access(_)
+            | SignalKind::Security(_)
+            | SignalKind::Contract(_) => {}
             SignalKind::Pressure(pressure) => {
                 state.pressure = Some((signal.at_ms, pressure.rejected))
             }

@@ -1,5 +1,8 @@
+use crate::semantic::{self, Inspection};
 use blackwall_reflex::Flow;
+use hyper::header::{AUTHORIZATION, CONTENT_ENCODING};
 use std::convert::Infallible;
+use std::hash::{BuildHasher, RandomState};
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
@@ -37,7 +40,8 @@ pub(crate) struct Proxy {
     engine: Arc<Engine>,
     authority: Authority,
     host: HeaderValue,
-    client: Client<HttpConnector, DataBody>,
+    client: Client<HttpConnector, ProxyBody>,
+    hash: RandomState,
     upstream_timeout: Duration,
     request_timeout: Duration,
 }
@@ -61,6 +65,7 @@ impl Proxy {
             .build(connector);
         Ok(Self {
             engine,
+            hash: RandomState::new(),
             authority: endpoint.parse()?,
             host: HeaderValue::from_str(
                 upstream_host.as_ref().map_or(&endpoint, Authority::as_str),
@@ -69,6 +74,84 @@ impl Proxy {
             upstream_timeout: limits.upstream_header_timeout(),
             request_timeout: limits.request_header_timeout(),
         })
+    }
+
+    async fn inspect(
+        &self,
+        route: u8,
+        rules: &semantic::Rules,
+        headers: &HeaderMap,
+        body: Incoming,
+        response: bool,
+        requested: Option<u64>,
+    ) -> Result<(ProxyBody, Inspection), Response<ProxyBody>> {
+        let enforce = self.engine.policy.reject_excess();
+        let record = |violation| {
+            self.engine.violation(ContractViolation {
+                route,
+                response,
+                violation,
+                blocked: enforce,
+            })
+        };
+        let rejection = || {
+            if response {
+                reply(StatusCode::BAD_GATEWAY, "Invalid upstream response\n")
+            } else {
+                let mut denied = reply(StatusCode::BAD_REQUEST, "Invalid request document\n");
+                denied
+                    .headers_mut()
+                    .insert(CONNECTION, HeaderValue::from_static("close"));
+                denied
+            }
+        };
+        let spec = crate::config::Contract {
+            media_type: Some("application/json".into()),
+            max_bytes: Some(semantic::MAX_BODY),
+        };
+        let invalid = if headers.contains_key(CONTENT_ENCODING) {
+            Some(Violation::MediaType)
+        } else {
+            check(&spec, headers, body.size_hint().exact())
+        };
+        if let Some(v) = invalid {
+            record(v);
+            if enforce {
+                return Err(rejection());
+            }
+            return Ok((DataBody(body).boxed_unsync(), Inspection::default()));
+        }
+        let deadline = if response {
+            self.upstream_timeout
+        } else {
+            self.request_timeout
+        };
+        let Ok(Ok(collected)) = timeout(
+            deadline,
+            http_body_util::Limited::new(body, semantic::MAX_BODY as usize).collect(),
+        )
+        .await
+        else {
+            record(Violation::InvalidDocument);
+            return Err(rejection());
+        };
+        let bytes = collected.to_bytes();
+        let result = match rules.inspect(&bytes, response, &self.hash, requested) {
+            Ok(info) => info,
+            Err(v) => {
+                record(v);
+                if enforce {
+                    return Err(rejection());
+                }
+                Inspection::default()
+            }
+        };
+        Ok((
+            Full::new(bytes)
+                .map_err(|never| match never {})
+                .boxed_unsync(),
+            result,
+        ))
     }
 
     async fn forward(
@@ -107,6 +190,9 @@ impl Proxy {
             });
             if blocked {
                 let status = match violation {
+                    Violation::ForbiddenField
+                    | Violation::InvalidDocument
+                    | Violation::ResourceMismatch => StatusCode::BAD_REQUEST,
                     Violation::MediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
                     Violation::UnknownLength => StatusCode::LENGTH_REQUIRED,
                     Violation::Size => StatusCode::PAYLOAD_TOO_LARGE,
@@ -199,7 +285,42 @@ impl Proxy {
             HeaderValue::from_str(&peer.to_canonical().to_string()).expect("IP address header"),
         );
 
-        let request = Request::from_parts(parts, DataBody(body));
+        let semantic = route.and_then(|r| {
+            self.engine
+                .route_config(r)
+                .semantic
+                .as_ref()
+                .map(|rules| (r, rules))
+        });
+        let mut auth = parts.headers.get_all(AUTHORIZATION).iter();
+        let session = auth
+            .next()
+            .filter(|v| !v.is_empty() && auth.next().is_none())
+            .map(|v| self.hash.hash_one(v.as_bytes()));
+        let mut requested = None;
+        let body = if let Some((r, rules)) = semantic
+            && rules.enabled(false)
+        {
+            let (body, parsed) = match self
+                .inspect(r, rules, &parts.headers, body, false, None)
+                .await
+            {
+                Ok(data) => data,
+                Err(response) => return response,
+            };
+            requested = parsed.target;
+            if let (Some(session), Some(target)) = (session, requested)
+                && self.engine.reject_object(r, session, target)
+            {
+                self.engine.rejected();
+                return reply(StatusCode::FORBIDDEN, "Access suspended for this session\n");
+            }
+            body
+        } else {
+            DataBody(body).boxed_unsync()
+        };
+        let request = Request::from_parts(parts, body);
+        self.engine.forwarded();
         match timeout(self.upstream_timeout, self.client.request(request)).await {
             Ok(Ok(response)) if response.status() != StatusCode::SWITCHING_PROTOCOLS => {
                 let status = if response.status().is_server_error() {
@@ -264,7 +385,30 @@ impl Proxy {
                             .insert("x-bw-soak", HeaderValue::from_static("extra-allow"));
                     }
                 }
-                Response::from_parts(parts, DataBody(body).boxed_unsync())
+                let body = if let Some((r, rules)) = semantic
+                    && rules.enabled(true)
+                    && !matches!(
+                        parts.status,
+                        StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED
+                    ) {
+                    let (body, parsed) = match self
+                        .inspect(r, rules, &parts.headers, body, true, requested)
+                        .await
+                    {
+                        Ok(data) => data,
+                        Err(response) => return response,
+                    };
+                    if parts.status.is_success()
+                        && let (Some(session), Some(target), Some(granted)) =
+                            (session, parsed.target, parsed.granted)
+                    {
+                        self.engine.decision(r, session, target, granted);
+                    }
+                    body
+                } else {
+                    DataBody(body).boxed_unsync()
+                };
+                Response::from_parts(parts, body)
             }
             Ok(_) => {
                 self.engine.upstream(SystemIntegrity::Degraded);

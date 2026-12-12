@@ -18,6 +18,8 @@ pub struct Config {
     pub allow_rate_limit: bool,
     #[serde(default)]
     pub allow_containment: bool,
+    #[serde(default)]
+    pub allow_session_guard: bool,
     /// Compatibility for the historical pressure-only experiment.
     #[serde(default)]
     pub review_pressure: bool,

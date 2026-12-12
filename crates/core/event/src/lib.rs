@@ -92,6 +92,7 @@ pub struct AccessWindow {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SignalKind {
+    Sequence(Sequence),
     Security(SecurityReport),
     Contract(ContractViolation),
     Access(AccessWindow),
@@ -109,6 +110,16 @@ pub struct Signal {
     pub at_ms: u64,
     #[serde(flatten)]
     pub kind: SignalKind,
+}
+
+/// Local correlation identifiers and body contents never enter the event graph.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Sequence {
+    pub route: u8,
+    pub episode: u64,
+    pub distinct_denied_objects: u8,
+    pub span_ms: u64,
+    pub expires_ms: u64,
 }
 
 /// Accepted only through the private control socket.
@@ -133,6 +144,9 @@ pub struct SecurityReport {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Violation {
+    InvalidDocument,
+    ForbiddenField,
+    ResourceMismatch,
     MediaType,
     UnknownLength,
     Size,

@@ -137,6 +137,17 @@ function renderAgentList() {
     row.append(icon("shield"), content, tag(active ? "Held until +" + uptime(route.until_ms) : "Monitoring", active ? "warn" : ""));
     byId("agent-list").append(row);
   }
+  for (const [index, s] of (snapshot?.sequences ?? []).entries()) {
+    if (!s.denied_decisions) continue;
+    const row = element("li", undefined, "agent-row");
+    const text = element("div");
+    text.append(element("strong", "Route " + index + " · JSON access decisions"),
+      element("p", s.denied_decisions + " denials · " + s.episodes + " sequences · " +
+        s.initial_rejected + " initial blocks · " + s.policy_rejected + " policy blocks · " +
+        s.recovered + " recovered · " + s.untracked + " untracked"));
+    row.append(icon("shield"), text, tag(s.extensions + " extensions", s.untracked ? "warn" : ""));
+    byId("agent-list").append(row);
+  }
   renderModel(snapshot?.cerebral);
 }
 function renderModel(state) {
@@ -153,7 +164,7 @@ function renderModel(state) {
   setText("model-info", [state.model, "Generation " + state.generation,
     numbers.format(state.started) + " started", numbers.format(state.skipped) + " skipped",
     numbers.format(state.failed) + " failed", (state.pending ?? 0) + " queued",
-    numbers.format(state.coalesced ?? 0) + " merged", (state.allow_rate_limit || state.allow_containment) ? "Policy gated" : "Advisory only"
+    numbers.format(state.coalesced ?? 0) + " merged", (state.allow_rate_limit || state.allow_containment || state.allow_session_guard) ? "Policy gated" : "Advisory only"
   ].join(" · "));
   const summary = result ? "Proposed " + humanize(result.action) + " · " + result.summary
     : state.error ? humanize(state.error) + " · Reflex continues independently."
@@ -193,6 +204,14 @@ function renderModel(state) {
 function eventType(record) { return record.signal?.kind ?? record.type; }
 function eventInfo(record) {
   const kind = eventType(record);
+  if (kind === "sequence") {
+    const s = record.signal;
+    return ["Route " + s.route + " · session episode " + s.episode + " · " +
+      s.distinct_denied_objects + " denied objects over " + s.span_ms + " ms", "suspicious"];
+  }
+  if (kind === "execution" && record.outcome.result === "session_guarded") {
+    return ["Route " + record.outcome.route + " · session episode " + record.outcome.episode, "session_guarded"];
+  }
   if (kind === "security") {
     const s = record.signal;
     return ["Route " + s.route + " · local report #" + s.revision, s.finding];

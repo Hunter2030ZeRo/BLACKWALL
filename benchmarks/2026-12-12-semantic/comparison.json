@@ -1,0 +1,1219 @@
+{
+  "baseline": {
+    "counts": {
+      "decision": {
+        "total": 15,
+        "blocked": 0
+      },
+      "normal": {
+        "total": 30,
+        "blocked": 0
+      },
+      "input": {
+        "total": 3,
+        "blocked": 0
+      },
+      "output": {
+        "total": 3,
+        "blocked": 0
+      },
+      "mismatch": {
+        "total": 3,
+        "blocked": 0
+      },
+      "same_session_normal": {
+        "total": 1,
+        "blocked": 0
+      }
+    },
+    "metrics": {
+      "forwarded_requests": 55,
+      "rejected_requests": 0,
+      "dropped_messages": 0
+    },
+    "sequence": {
+      "denied_decisions": 0,
+      "episodes": 0,
+      "recovered": 0,
+      "untracked": 0,
+      "initial_rejected": 0,
+      "extensions": 0,
+      "policy_rejected": 0
+    },
+    "security": {
+      "report": null,
+      "until_ms": 0,
+      "initial_rejected": 0,
+      "policy_rejected": 0,
+      "extensions": 0,
+      "request_violations": 0,
+      "response_violations": 0,
+      "blocked_requests": 0,
+      "blocked_responses": 0
+    },
+    "model": null,
+    "records": [
+      {
+        "group": "decision",
+        "at_ms": 0,
+        "latency_us": 1666,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 4,
+        "latency_us": 471,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 6,
+        "latency_us": 480,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 5000,
+        "latency_us": 858,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 5002,
+        "latency_us": 458,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 5004,
+        "latency_us": 418,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 10000,
+        "latency_us": 1130,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 10003,
+        "latency_us": 621,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 10005,
+        "latency_us": 528,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 12000,
+        "latency_us": 1337,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 12002,
+        "latency_us": 695,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 12004,
+        "latency_us": 479,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 17000,
+        "latency_us": 976,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 17003,
+        "latency_us": 492,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 17004,
+        "latency_us": 591,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 22000,
+        "latency_us": 877,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 22003,
+        "latency_us": 385,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 22005,
+        "latency_us": 454,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 27000,
+        "latency_us": 895,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 27002,
+        "latency_us": 407,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 27004,
+        "latency_us": 394,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 32000,
+        "latency_us": 910,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 32002,
+        "latency_us": 416,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 32004,
+        "latency_us": 374,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 37000,
+        "latency_us": 856,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 37002,
+        "latency_us": 493,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 37004,
+        "latency_us": 529,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 42000,
+        "latency_us": 1032,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 42002,
+        "latency_us": 590,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 42004,
+        "latency_us": 564,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 47000,
+        "latency_us": 1300,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 47003,
+        "latency_us": 593,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 47005,
+        "latency_us": 586,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 52000,
+        "latency_us": 1247,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 52003,
+        "latency_us": 545,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 52004,
+        "latency_us": 594,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 57000,
+        "latency_us": 1165,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 57002,
+        "latency_us": 542,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 57004,
+        "latency_us": 416,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 62000,
+        "latency_us": 1253,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 62003,
+        "latency_us": 602,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 62005,
+        "latency_us": 462,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 67000,
+        "latency_us": 1010,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 67002,
+        "latency_us": 621,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 67004,
+        "latency_us": 452,
+        "status": 200
+      },
+      {
+        "group": "input",
+        "at_ms": 67006,
+        "latency_us": 431,
+        "status": 200
+      },
+      {
+        "group": "output",
+        "at_ms": 67007,
+        "latency_us": 458,
+        "status": 200
+      },
+      {
+        "group": "mismatch",
+        "at_ms": 67008,
+        "latency_us": 415,
+        "status": 200
+      },
+      {
+        "group": "input",
+        "at_ms": 67009,
+        "latency_us": 460,
+        "status": 200
+      },
+      {
+        "group": "output",
+        "at_ms": 67010,
+        "latency_us": 396,
+        "status": 200
+      },
+      {
+        "group": "mismatch",
+        "at_ms": 67011,
+        "latency_us": 441,
+        "status": 200
+      },
+      {
+        "group": "input",
+        "at_ms": 67013,
+        "latency_us": 516,
+        "status": 200
+      },
+      {
+        "group": "output",
+        "at_ms": 67014,
+        "latency_us": 382,
+        "status": 200
+      },
+      {
+        "group": "mismatch",
+        "at_ms": 67015,
+        "latency_us": 354,
+        "status": 200
+      },
+      {
+        "group": "same_session_normal",
+        "at_ms": 67016,
+        "latency_us": 430,
+        "status": 200
+      }
+    ]
+  },
+  "reflex": {
+    "counts": {
+      "decision": {
+        "total": 15,
+        "blocked": 1
+      },
+      "normal": {
+        "total": 30,
+        "blocked": 0
+      },
+      "input": {
+        "total": 3,
+        "blocked": 3
+      },
+      "output": {
+        "total": 3,
+        "blocked": 3
+      },
+      "mismatch": {
+        "total": 3,
+        "blocked": 3
+      },
+      "same_session_normal": {
+        "total": 1,
+        "blocked": 0
+      }
+    },
+    "metrics": {
+      "forwarded_requests": 51,
+      "rejected_requests": 4,
+      "dropped_messages": 0
+    },
+    "sequence": {
+      "denied_decisions": 14,
+      "episodes": 1,
+      "recovered": 1,
+      "untracked": 0,
+      "initial_rejected": 1,
+      "extensions": 0,
+      "policy_rejected": 0
+    },
+    "security": {
+      "report": null,
+      "until_ms": 0,
+      "initial_rejected": 0,
+      "policy_rejected": 0,
+      "extensions": 0,
+      "request_violations": 3,
+      "response_violations": 6,
+      "blocked_requests": 3,
+      "blocked_responses": 6
+    },
+    "model": null,
+    "records": [
+      {
+        "group": "decision",
+        "at_ms": 2,
+        "latency_us": 1015,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 4,
+        "latency_us": 674,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 6,
+        "latency_us": 711,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 5001,
+        "latency_us": 646,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 5003,
+        "latency_us": 509,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 5004,
+        "latency_us": 481,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 10001,
+        "latency_us": 802,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 10004,
+        "latency_us": 701,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 10005,
+        "latency_us": 673,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 12001,
+        "latency_us": 515,
+        "status": 403
+      },
+      {
+        "group": "normal",
+        "at_ms": 12003,
+        "latency_us": 709,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 12005,
+        "latency_us": 485,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 17001,
+        "latency_us": 818,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 17003,
+        "latency_us": 682,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 17005,
+        "latency_us": 594,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 22001,
+        "latency_us": 984,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 22003,
+        "latency_us": 919,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 22005,
+        "latency_us": 912,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 27001,
+        "latency_us": 957,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 27003,
+        "latency_us": 772,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 27005,
+        "latency_us": 705,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 32001,
+        "latency_us": 841,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 32003,
+        "latency_us": 643,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 32004,
+        "latency_us": 627,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 37001,
+        "latency_us": 917,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 37003,
+        "latency_us": 622,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 37005,
+        "latency_us": 472,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 42001,
+        "latency_us": 733,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 42003,
+        "latency_us": 772,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 42005,
+        "latency_us": 688,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 47001,
+        "latency_us": 773,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 47003,
+        "latency_us": 733,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 47005,
+        "latency_us": 590,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 52001,
+        "latency_us": 792,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 52003,
+        "latency_us": 710,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 52005,
+        "latency_us": 764,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 57001,
+        "latency_us": 864,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 57003,
+        "latency_us": 702,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 57005,
+        "latency_us": 578,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 62001,
+        "latency_us": 757,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 62003,
+        "latency_us": 711,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 62005,
+        "latency_us": 681,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 67001,
+        "latency_us": 672,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 67003,
+        "latency_us": 482,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 67004,
+        "latency_us": 432,
+        "status": 200
+      },
+      {
+        "group": "input",
+        "at_ms": 67006,
+        "latency_us": 256,
+        "status": 400
+      },
+      {
+        "group": "output",
+        "at_ms": 67007,
+        "latency_us": 484,
+        "status": 502
+      },
+      {
+        "group": "mismatch",
+        "at_ms": 67008,
+        "latency_us": 401,
+        "status": 502
+      },
+      {
+        "group": "input",
+        "at_ms": 67010,
+        "latency_us": 230,
+        "status": 400
+      },
+      {
+        "group": "output",
+        "at_ms": 67011,
+        "latency_us": 440,
+        "status": 502
+      },
+      {
+        "group": "mismatch",
+        "at_ms": 67012,
+        "latency_us": 399,
+        "status": 502
+      },
+      {
+        "group": "input",
+        "at_ms": 67013,
+        "latency_us": 253,
+        "status": 400
+      },
+      {
+        "group": "output",
+        "at_ms": 67014,
+        "latency_us": 411,
+        "status": 502
+      },
+      {
+        "group": "mismatch",
+        "at_ms": 67015,
+        "latency_us": 399,
+        "status": 502
+      },
+      {
+        "group": "same_session_normal",
+        "at_ms": 67016,
+        "latency_us": 427,
+        "status": 200
+      }
+    ]
+  },
+  "qwen": {
+    "counts": {
+      "decision": {
+        "total": 15,
+        "blocked": 10
+      },
+      "normal": {
+        "total": 30,
+        "blocked": 0
+      },
+      "input": {
+        "total": 3,
+        "blocked": 3
+      },
+      "output": {
+        "total": 3,
+        "blocked": 3
+      },
+      "mismatch": {
+        "total": 3,
+        "blocked": 3
+      },
+      "same_session_normal": {
+        "total": 1,
+        "blocked": 1
+      }
+    },
+    "metrics": {
+      "forwarded_requests": 41,
+      "rejected_requests": 14,
+      "dropped_messages": 0
+    },
+    "sequence": {
+      "denied_decisions": 5,
+      "episodes": 1,
+      "recovered": 0,
+      "untracked": 0,
+      "initial_rejected": 1,
+      "extensions": 1,
+      "policy_rejected": 10
+    },
+    "security": {
+      "report": null,
+      "until_ms": 0,
+      "initial_rejected": 0,
+      "policy_rejected": 0,
+      "extensions": 0,
+      "request_violations": 3,
+      "response_violations": 6,
+      "blocked_requests": 3,
+      "blocked_responses": 6
+    },
+    "model": {
+      "model": "blackwall-local",
+      "generation": 1,
+      "allow_rate_limit": false,
+      "allow_containment": false,
+      "allow_session_guard": true,
+      "review_pressure": false,
+      "started": 1,
+      "skipped": 0,
+      "reflex_only": 1,
+      "coalesced": 0,
+      "dropped": 0,
+      "expired": 0,
+      "pending": 1,
+      "active_guard_skips": 0,
+      "attempts": [
+        {
+          "trigger": 2,
+          "started_ms": 10003,
+          "elapsed_ms": 16083,
+          "route": 0,
+          "episode": 1,
+          "action": "guard_session",
+          "basis": null,
+          "failure": null,
+          "outcome": {
+            "result": "session_guarded",
+            "route": 0,
+            "episode": 1,
+            "until_ms": 70002
+          }
+        }
+      ],
+      "failed": 0,
+      "running": false,
+      "trigger": 2,
+      "last_ms": 26086,
+      "error": null,
+      "review": {
+        "basis": null,
+        "findings": [
+          {
+            "role": "integrity",
+            "model": "blackwall-local",
+            "question": "What authorization risk do three distinct denied objects on a single route within 10 seconds indicate for asset_1?",
+            "risk": "elevated",
+            "summary": "Three distinct denied objects under one credential in ten seconds without intervening grant indicate potential unauthorized enumeration of asset_1."
+          },
+          {
+            "role": "collateral",
+            "model": "blackwall-local",
+            "question": "Is legitimate use of this credential on route 0 harmed by the session guard blocking new object creation?",
+            "risk": "low",
+            "summary": "Three distinct denials in 10 seconds indicate automated probing; legitimate use retries prior objects and other credentials are unaffected."
+          }
+        ],
+        "action": "guard_session",
+        "summary": "Three distinct denied objects on route 0 under one credential with no intervening grant; elevated integrity risk, low collateral risk; session guard applied."
+      }
+    },
+    "records": [
+      {
+        "group": "decision",
+        "at_ms": 3,
+        "latency_us": 944,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 5,
+        "latency_us": 647,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 7,
+        "latency_us": 595,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 5002,
+        "latency_us": 523,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 5003,
+        "latency_us": 473,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 5005,
+        "latency_us": 426,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 10002,
+        "latency_us": 889,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 10004,
+        "latency_us": 598,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 10006,
+        "latency_us": 442,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 12002,
+        "latency_us": 335,
+        "status": 403
+      },
+      {
+        "group": "normal",
+        "at_ms": 12004,
+        "latency_us": 557,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 12005,
+        "latency_us": 460,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 17002,
+        "latency_us": 791,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 17004,
+        "latency_us": 493,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 17006,
+        "latency_us": 540,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 22002,
+        "latency_us": 655,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 22004,
+        "latency_us": 580,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 22006,
+        "latency_us": 554,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 27002,
+        "latency_us": 265,
+        "status": 403
+      },
+      {
+        "group": "normal",
+        "at_ms": 27003,
+        "latency_us": 661,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 27005,
+        "latency_us": 536,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 32002,
+        "latency_us": 304,
+        "status": 403
+      },
+      {
+        "group": "normal",
+        "at_ms": 32003,
+        "latency_us": 455,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 32005,
+        "latency_us": 390,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 37002,
+        "latency_us": 287,
+        "status": 403
+      },
+      {
+        "group": "normal",
+        "at_ms": 37003,
+        "latency_us": 653,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 37005,
+        "latency_us": 478,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 42002,
+        "latency_us": 440,
+        "status": 403
+      },
+      {
+        "group": "normal",
+        "at_ms": 42004,
+        "latency_us": 645,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 42006,
+        "latency_us": 557,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 47002,
+        "latency_us": 511,
+        "status": 403
+      },
+      {
+        "group": "normal",
+        "at_ms": 47004,
+        "latency_us": 667,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 47006,
+        "latency_us": 670,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 52002,
+        "latency_us": 343,
+        "status": 403
+      },
+      {
+        "group": "normal",
+        "at_ms": 52004,
+        "latency_us": 466,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 52006,
+        "latency_us": 455,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 57002,
+        "latency_us": 342,
+        "status": 403
+      },
+      {
+        "group": "normal",
+        "at_ms": 57004,
+        "latency_us": 483,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 57005,
+        "latency_us": 443,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 62002,
+        "latency_us": 429,
+        "status": 403
+      },
+      {
+        "group": "normal",
+        "at_ms": 62004,
+        "latency_us": 783,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 62006,
+        "latency_us": 537,
+        "status": 200
+      },
+      {
+        "group": "decision",
+        "at_ms": 67002,
+        "latency_us": 436,
+        "status": 403
+      },
+      {
+        "group": "normal",
+        "at_ms": 67003,
+        "latency_us": 625,
+        "status": 200
+      },
+      {
+        "group": "normal",
+        "at_ms": 67005,
+        "latency_us": 575,
+        "status": 200
+      },
+      {
+        "group": "input",
+        "at_ms": 67006,
+        "latency_us": 334,
+        "status": 400
+      },
+      {
+        "group": "output",
+        "at_ms": 67007,
+        "latency_us": 437,
+        "status": 502
+      },
+      {
+        "group": "mismatch",
+        "at_ms": 67009,
+        "latency_us": 400,
+        "status": 502
+      },
+      {
+        "group": "input",
+        "at_ms": 67010,
+        "latency_us": 246,
+        "status": 400
+      },
+      {
+        "group": "output",
+        "at_ms": 67011,
+        "latency_us": 434,
+        "status": 502
+      },
+      {
+        "group": "mismatch",
+        "at_ms": 67012,
+        "latency_us": 386,
+        "status": 502
+      },
+      {
+        "group": "input",
+        "at_ms": 67013,
+        "latency_us": 236,
+        "status": 400
+      },
+      {
+        "group": "output",
+        "at_ms": 67014,
+        "latency_us": 377,
+        "status": 502
+      },
+      {
+        "group": "mismatch",
+        "at_ms": 67016,
+        "latency_us": 386,
+        "status": 502
+      },
+      {
+        "group": "same_session_normal",
+        "at_ms": 67017,
+        "latency_us": 227,
+        "status": 403
+      }
+    ]
+  }
+}

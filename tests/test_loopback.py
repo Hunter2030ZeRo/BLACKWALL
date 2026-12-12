@@ -66,8 +66,8 @@ class Upstream(http.server.BaseHTTPRequestHandler):
 
 
 @contextlib.contextmanager
-def service(mode, agent=False, unavailable=False, dashboard=False, cerebral=None, started=None, agent_notice=None, access_routes=None):
-    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Upstream) as upstream:
+def service(mode, agent=False, unavailable=False, dashboard=False, cerebral=None, started=None, agent_notice=None, access_routes=None, handler=Upstream):
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as upstream:
         thread = threading.Thread(target=upstream.serve_forever, daemon=True)
         thread.start()
         try:
