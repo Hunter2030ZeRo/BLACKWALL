@@ -85,6 +85,32 @@ def process_sample(pid):
     }
 
 
+async def gpu_memory():
+    """Per-PID compute allocations, independent of desktop graphics usage."""
+    proc = await asyncio.create_subprocess_exec(
+        "nvidia-smi", "-i", "0", "--query-compute-apps=pid,used_gpu_memory",
+        "--format=csv,noheader,nounits", stdout=asyncio.subprocess.PIPE)
+    try:
+        stdout, _ = await asyncio.wait_for(proc.communicate(), 3)
+    except TimeoutError:
+        proc.kill()
+        await proc.wait()
+        return {}
+    return {int(pid): int(mib) for pid, mib in re.findall(rb"(?m)^(\d+),\s*(\d+)", stdout)}
+
+
+async def monitor_model(pid, arms, start, minutes, rows):
+    for second in range(0, 60 * minutes + 1, 5):
+        await asyncio.sleep(max(0, start + second - CLOCK()))
+        row = process_sample(pid)
+        row["elapsed_s"] = round(CLOCK() - start, 6)
+        allocation = await gpu_memory()
+        row["vram_mib"] = allocation.get(pid)
+        for arm in arms:
+            row[arm.name + "_vram_mib"] = allocation.get(arm.process.pid, 0) if pid in allocation else None
+        rows.append(row)
+
+
 async def upstream(reader, writer, counts):
     try:
         while True:
@@ -165,6 +191,8 @@ class Arm:
         self.audit = Counter()
         self.last_id = 0
         self.limited_peers = set()
+        self.reviews = []
+        self.model_events = {}
         self.minutes = minutes
 
     async def launch(self, stack):
@@ -175,6 +203,11 @@ class Arm:
         await stack.enter_async_context(server)
         config = json.loads((ROOT / "examples/observe.json").read_text())
         config.update(listener=LOCAL + ":0", upstream=f"{LOCAL}:{server.sockets[0].getsockname()[1]}", policy=POLICY)
+        if self.name == "cerebral":
+            model = json.loads((ROOT / "examples/cerebral.json").read_text())["cerebral"]
+            if model["planner"]["endpoint"] != "http://127.0.0.1:18976/v1/chat/completions" or model.get("workers"):
+                raise ValueError("CUDA test requires the local model example")
+            self.model = config["cerebral"] = dict(model, allow_rate_limit=True)
         path = self.sock.with_suffix(".json")
         path.write_text(json.dumps(config))
         command = [RELEASE / "examples/reflex_only"] if self.name == "reflex" else [RELEASE / "blackwall", "serve"]
@@ -205,6 +238,7 @@ class Arm:
     async def collect_events(self):
         data = await snapshot(self.sock)
         records = data["event_graph"]
+        by_id = {event["id"]: event for event in records}
         for event in records:
             if event["id"] <= self.last_id:
                 continue
@@ -213,9 +247,23 @@ class Arm:
             self.last_id = event["id"]
             if event["type"] == "execution":
                 self.audit[event["outcome"]["result"]] += 1
+                review = self.model_events.get(event["caused_by"])
+                if review is not None:
+                    review["execution"] = event["outcome"]["result"]
             if event["type"] == "recommendation":
                 self.audit["proposed_" + event["decision"]] += 1
-                self.limited_peers.add(event["recommendation"]["peer"])
+                rec = event["recommendation"]
+                if rec["peer"] and rec["action"] == "rate_limit":
+                    self.limited_peers.add(rec["peer"])
+                if rec["reason"] == "model_review":
+                    trigger = by_id.get(event["caused_by"])
+                    review = {
+                        "event": event["id"], "trigger": event["caused_by"],
+                        "elapsed_ms": event["at_ms"] - trigger["at_ms"] if trigger else None,
+                        "action": rec["action"], "decision": event["decision"],
+                    }
+                    self.reviews.append(review)
+                    self.model_events[event["id"]] = review
         return data
 
     async def monitor(self, start):
@@ -225,6 +273,9 @@ class Arm:
             if second and second % 30 == 0:
                 data = await self.collect_events()
                 print(self.name, second, data["metrics"], dict(self.audit), self.resources[-1], flush=True)
+                if model := data.get("cerebral"):
+                    print("LLM", second, model["started"], len(self.reviews), model["failed"],
+                          model["running"], self.reviews[-1:] or None, flush=True)
 
     def report(self, data):
         summary = {group: aggregate(self.samples, [group]) for group in self.samples}
@@ -241,7 +292,7 @@ class Arm:
         first, last = self.resources[0], self.resources[-1]
         elapsed = last["elapsed_s"] - first["elapsed_s"]
         cpu = (last["ticks"] - first["ticks"]) / TICKS
-        return {
+        result = {
             "summary": summary, "metrics": metrics, "upstream_by_ip": self.forwarded,
             "audit": self.audit, "proposal_peers": sorted(self.limited_peers),
             "agents": data["agents"], "event_count": self.last_id, "events_evicted": data["events_evicted"],
@@ -251,17 +302,29 @@ class Arm:
             "per_minute": [{group: rows[i].summarize() for group, rows in self.samples.items()}
                            for i in range(self.minutes)],
         }
+        if self.name == "cerebral":
+            result.update(model_config=self.model, model_status=data["cerebral"], reviews=self.reviews)
+        return result
 
 
-async def run(minutes):
+async def run(minutes, cuda_pid=None):
     with tempfile.TemporaryDirectory(prefix="bw-soak-") as directory:
         async with contextlib.AsyncExitStack() as stack:
-            arms = [Arm(name, Path(directory), minutes) for name in ("reflex", "parallel")]
+            if cuda_pid is not None:
+                if (Path("/proc") / str(cuda_pid) / "comm").read_text().strip() != "llama-server":
+                    raise ValueError("expected a llama-server PID")
+                if not (await gpu_memory()).get(cuda_pid):
+                    raise RuntimeError("no CUDA allocation for llama-server on GPU 0")
+            names = ("rules", "cerebral") if cuda_pid else ("reflex", "parallel")
+            arms = [Arm(name, Path(directory), minutes) for name in names]
+            model_samples = []
             for arm in arms:
                 await arm.launch(stack)
             start = CLOCK() + 1
             started = datetime.now(timezone.utc).isoformat()
             async with asyncio.TaskGroup() as tasks:
+                if cuda_pid:
+                    tasks.create_task(monitor_model(cuda_pid, arms, start, minutes, model_samples))
                 for arm in arms:
                     tasks.create_task(arm.monitor(start))
                 for i, stream in enumerate(STREAMS):
@@ -277,6 +340,7 @@ async def run(minutes):
                 "launch_utc": started, "minutes": minutes, "elapsed_s": round(elapsed, 4),
                 "kernel": platform.release(), "python": platform.python_version(), "clock_ticks_s": TICKS,
                 "policy": POLICY, "streams": STREAMS,
+                **({"model_resources": model_samples} if cuda_pid else {}),
                 **{arm.name: arm.report(final[arm.name]) for arm in arms},
             }
 
@@ -285,12 +349,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--minutes", type=int, choices=range(1, 61), default=30)
+    parser.add_argument("--cuda-pid", type=int, help="compare current Reflex and Reflex + Cerebral using local llama-server on GPU 0")
     args = parser.parse_args()
     if args.output.exists():
         parser.error("choose a new output path")
-    report = asyncio.run(run(args.minutes))
+    report = asyncio.run(run(args.minutes, args.cuda_pid))
     with args.output.open("x") as destination:
         json.dump(report, destination, separators=(",", ":"))
         destination.write("\n")
-    for name in ("reflex", "parallel"):
+    for name in (("rules", "cerebral") if args.cuda_pid else ("reflex", "parallel")):
         print(name, report[name]["summary"])
