@@ -20,8 +20,8 @@ name = "blackwall-cerebral"
 version = "0.1.0"
 dependencies = [
  "blackwall-event",
+ "blackwall-graph",
  "blackwall-policy",
- "rayon",
  "serde",
 ]
 
@@ -31,6 +31,7 @@ version = "0.1.0"
 dependencies = [
  "blackwall-cerebral",
  "blackwall-event",
+ "blackwall-graph",
  "blackwall-policy",
  "blackwall-reflex",
  "bytes",
@@ -51,6 +52,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "blackwall-graph"
+version = "0.1.0"
+dependencies = [
+ "blackwall-event",
+ "blackwall-policy",
+ "serde",
+]
+
+[[package]]
 name = "blackwall-policy"
 version = "0.1.0"
 dependencies = [
@@ -63,7 +73,9 @@ name = "blackwall-reflex"
 version = "0.1.0"
 dependencies = [
  "blackwall-event",
+ "blackwall-graph",
  "blackwall-policy",
+ "rayon",
  "serde",
 ]
 

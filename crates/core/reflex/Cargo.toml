@@ -7,3 +7,5 @@ edition = "2024"
 blackwall-event = { path = "../event" }
 blackwall-policy = { path = "../policy" }
 serde.workspace = true
+blackwall-graph = { path = "../graph" }
+rayon = "1"

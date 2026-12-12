@@ -11,9 +11,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
-use blackwall_cerebral::{Agent, ParallelAgent};
 use blackwall_event::AssetId;
 pub use blackwall_event::SystemIntegrity;
+use blackwall_reflex::{Agent, ParallelAgent};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, watch};

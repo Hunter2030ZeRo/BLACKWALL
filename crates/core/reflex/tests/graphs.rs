@@ -1,14 +1,12 @@
 use std::net::{IpAddr, Ipv4Addr};
 
-use blackwall_cerebral::{
-    Agent, AgentFinding, AssetGraph, CorrelationAgent, EventKind, ParallelAgent, Rationale,
-    StateGraph,
-};
 use blackwall_event::{
     Asset, AssetId, AssetKind, Dependency, IntegritySource, Pressure, Signal, SignalKind,
     SystemIntegrity,
 };
+use blackwall_graph::{AssetGraph, EventKind, Rationale, StateGraph};
 use blackwall_policy::{Action, Decision, ThreatStatus};
+use blackwall_reflex::{Agent, AgentFinding, CorrelationAgent, ParallelAgent};
 
 const SERVICE: AssetId = AssetId(1);
 const DEPENDENCY: AssetId = AssetId(2);

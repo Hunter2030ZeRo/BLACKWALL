@@ -1,5 +1,12 @@
 #![forbid(unsafe_code)]
 
+mod agent;
+mod parallel;
+
+pub use agent::{Agent, CorrelationAgent};
+use blackwall_graph::{EventKind, Rationale, Recommendation, StateGraph};
+pub use parallel::{AgentFinding, AgentRole, AgentStatus, ParallelAgent};
+
 use std::hash::{BuildHasher, RandomState};
 use std::net::IpAddr;
 

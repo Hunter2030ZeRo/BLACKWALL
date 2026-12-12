@@ -5,9 +5,10 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
-use blackwall_cerebral::{Agent, EventId, EventKind, Execution, StateGraph};
 use blackwall_event::{AssetId, IntegritySource, Signal, SignalKind, SystemIntegrity};
+use blackwall_graph::{EventId, EventKind, Execution, StateGraph};
 use blackwall_policy::{Action, Decision, Policy, Rules};
+use blackwall_reflex::Agent;
 use blackwall_reflex::{LeaseResult, Reflex};
 use serde::Serialize;
 use tokio::sync::{mpsc, oneshot};
@@ -245,10 +246,10 @@ pub(crate) fn spawn(
                             protected_asset: AssetId,
                             policy: Rules,
                             metrics: Metrics,
-                            agents: &'a [blackwall_cerebral::AgentStatus],
+                            agents: &'a [blackwall_reflex::AgentStatus],
                             activity: Vec<ActivityPoint>,
                             #[serde(flatten)]
-                            graph: blackwall_cerebral::Snapshot<'a>,
+                            graph: blackwall_graph::Snapshot<'a>,
                         }
                         if !reply.is_closed() {
                             let status = Status {
@@ -344,8 +345,8 @@ mod tests {
     use std::sync::{Arc, mpsc as blocking};
     use std::time::Duration;
 
-    use blackwall_cerebral::{AssetGraph, Recommendation};
     use blackwall_event::{Asset, AssetKind};
+    use blackwall_graph::{AssetGraph, Recommendation};
     use blackwall_policy::{Budget, Mode};
 
     use super::*;

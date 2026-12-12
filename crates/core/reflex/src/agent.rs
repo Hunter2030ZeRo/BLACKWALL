@@ -1,26 +1,6 @@
-use std::net::IpAddr;
-
 use blackwall_event::{AssetId, Pressure, Signal, SignalKind};
+use blackwall_graph::{EventKind, PRESSURE_MS, Rationale, Recommendation, StateGraph};
 use blackwall_policy::Action;
-use serde::Serialize;
-
-use crate::graph::{EventKind, PRESSURE_MS, StateGraph};
-
-#[derive(Debug, Clone, Copy, Serialize)]
-#[serde(rename_all = "snake_case", tag = "reason")]
-pub enum Rationale {
-    SharedOverflow,
-    ImpairedAsset { asset: AssetId },
-    RepeatedPressure,
-}
-
-#[derive(Debug, Clone, Copy, Serialize)]
-pub struct Recommendation {
-    pub action: Action,
-    pub peer: Option<IpAddr>,
-    #[serde(flatten)]
-    pub rationale: Rationale,
-}
 
 pub trait Agent: Send + 'static {
     fn assess(&mut self, graph: &StateGraph, event: Signal) -> Option<Recommendation>;

@@ -1,8 +1,9 @@
 //! Control for the loopback soak test. Keep event recording but disable proposals.
 use std::path::Path;
 
-use blackwall_cerebral::{Agent, Recommendation, StateGraph};
 use blackwall_event::Signal;
+use blackwall_graph::{Recommendation, StateGraph};
+use blackwall_reflex::Agent;
 
 struct NoProposals;
 

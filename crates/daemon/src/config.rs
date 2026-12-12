@@ -4,8 +4,8 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::time::Duration;
 
-use blackwall_cerebral::{AssetGraph, StateGraph};
 use blackwall_event::{Asset, AssetId, AssetKind, Dependency};
+use blackwall_graph::{AssetGraph, StateGraph};
 use blackwall_policy::{Policy, Rules};
 use blackwall_reflex::Reflex;
 use hyper::http::uri::Authority;

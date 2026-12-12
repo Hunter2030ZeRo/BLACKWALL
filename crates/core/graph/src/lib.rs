@@ -1,12 +1,31 @@
+#![forbid(unsafe_code)]
+
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use blackwall_event::{Asset, AssetId, Dependency, Signal, SignalKind, SystemIntegrity};
 use blackwall_policy::{Decision, SystemStatus, ThreatStatus};
 use serde::Serialize;
 
-use crate::Recommendation;
+use blackwall_policy::Action;
+use std::net::IpAddr;
 
-pub(crate) const PRESSURE_MS: u64 = 10_000;
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case", tag = "reason")]
+pub enum Rationale {
+    SharedOverflow,
+    ImpairedAsset { asset: AssetId },
+    RepeatedPressure,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Recommendation {
+    pub action: Action,
+    pub peer: Option<IpAddr>,
+    #[serde(flatten)]
+    pub rationale: Rationale,
+}
+
+pub const PRESSURE_MS: u64 = 10_000;
 
 #[derive(Serialize)]
 pub struct AssetGraph {
@@ -218,13 +237,13 @@ impl StateGraph {
         self.find_impaired(asset, true)
     }
 
-    pub(crate) fn integrity(&self, asset: AssetId) -> SystemIntegrity {
+    pub fn integrity(&self, asset: AssetId) -> SystemIntegrity {
         self.current
             .get(&asset)
             .map_or(SystemIntegrity::Unknown, |state| state.integrity)
     }
 
-    pub(crate) fn impaired_dependency(&self, asset: AssetId) -> Option<AssetId> {
+    pub fn impaired_dependency(&self, asset: AssetId) -> Option<AssetId> {
         self.find_impaired(asset, false)
     }
 
