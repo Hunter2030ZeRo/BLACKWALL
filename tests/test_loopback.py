@@ -41,7 +41,13 @@ class Upstream(http.server.BaseHTTPRequestHandler):
                 hop=self.headers.get("X-Hop"),
             )
         ).encode()
-        self.send_response(200)
+        if self.path == "/denied":
+            body = b"upstream denial"
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="demo"')
+            self.send_header("Blackwall-Notice", "forged")
+        else:
+            self.send_response(200)
         self.send_header("Content-Length", len(body))
         self.end_headers()
         self.wfile.write(body)
@@ -51,7 +57,7 @@ class Upstream(http.server.BaseHTTPRequestHandler):
 
 
 @contextlib.contextmanager
-def service(mode, agent=False, unavailable=False, dashboard=False, cerebral=None, started=None):
+def service(mode, agent=False, unavailable=False, dashboard=False, cerebral=None, started=None, agent_notice=None):
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Upstream) as upstream:
         thread = threading.Thread(target=upstream.serve_forever, daemon=True)
         thread.start()
@@ -70,6 +76,8 @@ def service(mode, agent=False, unavailable=False, dashboard=False, cerebral=None
                     destination = unused.getsockname()[1]
                 host = f"127.0.0.1:{destination}"
                 data.update(listener="127.0.0.1:0", upstream=host, upstream_host="managed.example")
+                if agent_notice is not None:
+                    data["agent_notice"] = agent_notice
                 if cerebral is not None:
                     data["cerebral"] = cerebral
                 if dashboard:

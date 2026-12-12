@@ -107,6 +107,32 @@ fn paced_flow_keeps_a_share_during_pressure_and_both_kinds_of_lease() {
 }
 
 #[test]
+fn automation_hint_requires_two_fast_samples_on_one_connection_and_expires() {
+    let mut reflex = enforcing();
+    let mut fast = Flow::default();
+    let mut neighbour = Flow::default();
+    // First rejection after three fast gaps. No identity or automation verdict yet.
+    for now in [0, 100, 250, 260] {
+        assert!(!reflex.admit_flow(PEER, now, &mut fast).suspected_automation);
+    }
+    for now in (270..=1300).step_by(10) {
+        reflex.admit_flow(PEER, now, &mut fast);
+    }
+    let denied = reflex.admit_flow(PEER, 1301, &mut fast);
+    assert!(denied.rejected && denied.suspected_automation);
+    let same_ip = reflex.admit_flow(PEER, 1302, &mut neighbour);
+    assert!(same_ip.rejected && !same_ip.suspected_automation);
+    assert!(
+        !reflex
+            .admit_flow(PEER, 12000, &mut fast)
+            .suspected_automation
+    );
+    for now in 12001..12010 {
+        assert!(!reflex.admit_flow(PEER, now, &mut fast).suspected_automation);
+    }
+}
+
+#[test]
 fn new_connections_do_not_mint_tokens_or_split_the_ip_budget() {
     let mut reflex = enforcing();
     for now in [0, 1000] {

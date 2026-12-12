@@ -33,6 +33,24 @@ Reflex는 HTTP/1.1 연결마다 최근 요청 간격을 추적합니다. 기본 
 
 이는 연결별 속도에 따른 우선 처리입니다. 한 연결에 여러 사용자가 섞이거나 연결을 자주 교체하면 구분이 어렵습니다. 여러 저속 흐름이 합쳐서 한도를 넘으면 일부 요청이 거부될 수 있습니다. 기본 한도 초과는 우선 처리나 임시 제한과 별개의 버킷으로 측정합니다.
 
+## 에이전트 접근 경고
+
+BLACKWALL은 비인가 접근이 금지되며 위법일 수 있다는 고정 문구를 서비스 로그에 기록합니다. 권한이 없다면 중단하고 소유자의 승인을 받으라는 안내입니다. 경고는 정보 제공용입니다. 외부 도구가 HTTP 응답을 모델에 전달하는지, 해당 모델이 작업을 중단하는지는 보장할 수 없습니다. 경고 분류가 허용·차단 결정이나 Cerebral의 권한을 바꾸지 않습니다.
+
+[집행 모드 예제](examples/agent-notice.json)의 최상위 `agent_notice`가 기본 설정입니다. 설정 파일 변경 후 데몬을 재시작합니다.
+
+| 근거 | 기록 기준 |
+| --- | --- |
+| `repeated_fast_pressure` | 같은 TCP 연결에서 고속 요청 중 기본 한도 초과 표본이 1~10초 간격으로 두 번 발생하면 2초 동안 고속 흐름의 자동화를 의심합니다. 공유 IP의 다른 연결이나 공용 overflow 표본은 근거로 쓰지 않습니다. |
+| `declared_product` | User-Agent 첫 제품명이 `agent_products`와 일치하고 요청 압력 또는 거부가 확인된 경우입니다. 기본값 `ARTEX`는 설정 예시이며 실제 도구의 신원을 인증하지 않습니다. |
+| `operator_confirmed` | 운영자가 별도로 검증한 전용 TCP 상대 주소를 `confirmed_agent_peers`에 지정하면 일반 요청도 관측으로 기록합니다. 공유 NAT나 프록시 주소를 지정하면 그 뒤의 모든 연결에 적용됩니다. |
+
+앞의 두 근거는 `suspected`, 마지막 근거만 `confirmed`입니다. 자동화 여부와 접근 권한은 별개입니다. 한도 초과나 HTTP 거부만으로 위법성이나 LLM 사용을 단정하지 않습니다.
+
+- `observe`에서는 감사 로그만 남깁니다. `enforce`에서는 대상 요청에 대한 Reflex 429 본문과 `Blackwall-Notice` 응답 헤더에도 안내합니다. 업스트림이 401·403·429로 거부하면 경고 헤더와 `Cache-Control: no-store`를 추가하고 상태 코드, 인증 챌린지와 본문은 유지합니다. 성공 응답에는 경고를 추가하지 않습니다. `Blackwall-Notice`는 예약 헤더이며 클라이언트나 업스트림에서 받은 값은 제거합니다.
+- 서비스의 표준 오류에서 `blackwall.agent_notice` JSON 행을 수집합니다. 에셋 ID, 시작 후 경과 ms, TCP 상대 IP, 근거, 신뢰 수준, 처리 결과, 안내 문구가 포함됩니다. 원문 URL·본문·헤더 값은 경고에 포함하지 않습니다. IP를 포함하므로 로그 열람과 보존 기간을 제한하세요.
+- 같은 IP·근거·결과의 로그는 60초에 한 번, 전체는 초당 최대 8건입니다. 별도 쓰기 스레드와 64건 큐를 사용합니다. 로그 제한은 HTTP 경고 빈도에 영향을 주지 않습니다. `blackwall status`의 `agent_notice`에서 큐에 넣은 수(`queued`), 억제 수(`suppressed`), 큐 초과·쓰기 오류 수(`dropped`)를 확인합니다. 비동기 로그는 종료 직전 유실될 수 있습니다. `enabled: false`로 경고를 끕니다.
+
 ## 실행
 
 Linux에서 자체 테스트용 업스트림을 `127.0.0.1:8081`에 띄우거나 [예제 설정](examples/observe.json)의 `upstream`을 관리 중인 서비스 주소로 지정합니다. 예제는 루프백의 `8080`에서 관측 모드로 실행됩니다.
@@ -55,6 +73,27 @@ target/release/blackwall integrity ./run/control.sock 2 degraded
 - `states`에는 에셋별 위협 상태와 무결성이 있습니다. 위협 상태는 최근 10초에 관측한 요청 압력을 기준으로 합니다. 업스트림 무결성은 마지막 응답 헤더의 상태 코드나 연결 결과를 반영합니다. `integrity` 명령은 등록된 의존 에셋의 운영자 관측치를 기록합니다.
 - `event_graph`는 최근 이벤트의 순환 기록입니다. `previous_on_asset`은 같은 에셋의 이전 이벤트를, `caused_by`는 관측 → 제안 → 실행 결과의 관계를 나타냅니다. 시간은 프로세스가 시작된 뒤의 단조 시간(ms)입니다.
 - 상태와 이력은 프로세스 메모리에 보관합니다. 소켓은 소유자 전용 디렉터리에 바인딩되고 권한은 `0600`입니다. `SIGTERM`과 `SIGINT`에서 기존 HTTP 연결에 최대 2초를 주고 소켓 파일을 정리합니다.
+
+### Linux OCI 컨테이너 배포
+
+전체 배포 단위는 [OCI 컨테이너](Dockerfile)입니다. Rust 프록시, Reflex, 정책, 그래프, Cerebral 클라이언트, 웹 대시보드와 CLI를 한 실행 파일로 빌드합니다. 호스트의 기존 서비스나 별도 모델 서버에 연결하며 이미지에는 모델 가중치와 API 키를 넣지 않습니다. HTTP·Unix 소켓, 파일 권한, SIGTERM·SIGHUP, Tokio·Rayon 스레드를 그대로 사용하기 위해 Linux 컨테이너를 선택했습니다. 전체 데몬의 WASM 이식에는 이 기능을 제공하는 호스트 연동이 필요합니다. 향후 독립적인 정책 계산을 이식할 때 WASM을 다시 평가할 수 있습니다.
+
+아래는 Linux 호스트와 루프백을 공유하는 예입니다. 호스트 네트워크를 쓰면 데몬에서 호스트의 다른 로컬 서비스에도 접근할 수 있습니다. 격리가 필요한 환경은 서비스와 같은 Pod에서 루프백을 공유하거나 별도 네트워크와 적절한 숫자 IP를 구성합니다. 대시보드는 루프백 전용입니다.
+
+```sh
+docker build -t blackwall:local .
+python3 -B tests/container_smoke.py
+docker run -d --rm --name blackwall --network host --read-only --cap-drop ALL \
+  --security-opt no-new-privileges \
+  --tmpfs /run/blackwall:rw,noexec,nosuid,nodev,mode=0700,uid=65532,gid=65532 \
+  --mount "type=bind,src=$PWD/examples,dst=/etc/blackwall,readonly" \
+  blackwall:local serve /etc/blackwall/observe.json /run/blackwall/control.sock
+docker exec blackwall blackwall status /run/blackwall/control.sock
+docker logs blackwall
+docker stop blackwall
+```
+
+위 예제는 관측 모드입니다. 경고 집행 시험은 `observe.json`을 `agent-notice.json`으로 교체합니다. 실배포에서는 전용 설정 디렉터리를 읽기 전용으로 마운트합니다. 기본 명령은 `/etc/blackwall/config.json`을 사용합니다. 기본 실행 계정은 UID·GID 65532이며 설정 파일과 대시보드 토큰을 이 계정이 읽을 수 있어야 합니다. 제어 소켓 디렉터리는 0700, 토큰 파일은 0600을 사용합니다. 호스트에서 구동하는 추론 서버가 GPU를 관리하면 BLACKWALL 자체에 GPU 장치를 마운트할 필요가 없습니다.
 
 ## 웹 대시보드
 

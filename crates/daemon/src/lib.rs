@@ -5,6 +5,7 @@ mod control;
 mod dashboard;
 mod engine;
 mod model;
+mod notice;
 mod proxy;
 
 use std::io;
@@ -93,6 +94,7 @@ async fn run(
         config.policy,
         config.reflex,
         inbox,
+        notice::Notices::new(config.agent_notice)?,
     ));
     if dashboard.is_some() {
         engine.sample_activity();

@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
-use crate::model;
+use crate::{model, notice};
 use blackwall_event::{AssetId, IntegritySource, Signal, SignalKind, SystemIntegrity};
 use blackwall_graph::{EventId, EventKind, Execution, Rationale, StateGraph};
 use blackwall_policy::{Action, Decision, Policy, Rules};
@@ -48,6 +48,7 @@ pub(crate) struct Engine {
     pub asset: AssetId,
     pub policy: Policy,
     pub queue: mpsc::Sender<Message>,
+    pub notices: notice::Notices,
     epoch: Instant,
     fast: Mutex<FastPath>,
     forwarded: AtomicU64,
@@ -83,11 +84,13 @@ impl Engine {
         policy: Policy,
         reflex: Reflex,
         queue: mpsc::Sender<Message>,
+        notices: notice::Notices,
     ) -> Self {
         Self {
             asset,
             policy,
             queue,
+            notices,
             epoch: Instant::now(),
             fast: Mutex::new(FastPath {
                 reflex,
@@ -298,6 +301,7 @@ pub(crate) fn spawn(
                             protected_asset: AssetId,
                             policy: Rules,
                             metrics: Metrics,
+                            agent_notice: notice::Snapshot,
                             agents: &'a [blackwall_reflex::AgentStatus],
                             cerebral: Option<&'a model::Status>,
                             activity: Vec<ActivityPoint>,
@@ -311,6 +315,7 @@ pub(crate) fn spawn(
                                 protected_asset: engine.asset,
                                 policy: engine.policy.rules(),
                                 metrics: engine.metrics(),
+                                agent_notice: engine.notices.snapshot(),
                                 agents: agent.workers(),
                                 cerebral: cerebral.as_ref().map(|c| &c.status),
                                 activity: engine
@@ -471,6 +476,7 @@ mod tests {
             policy,
             Reflex::new(policy, 1024).unwrap(),
             send,
+            notice::Notices::new(Default::default()).unwrap(),
         ));
         let worker = spawn(
             Arc::downgrade(&engine),

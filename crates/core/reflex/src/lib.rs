@@ -21,6 +21,8 @@ const MAX_PROPOSAL_AGE_MS: u64 = 2_000;
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Admission {
     pub rejected: bool,
+    /// A pacing hint only. This has no authority to change admission.
+    pub suspected_automation: bool,
     pub signal: Option<Pressure>,
     /// During a model lease, the baseline-only result for the same request.
     pub model_baseline_rejected: Option<bool>,
@@ -45,9 +47,11 @@ pub struct Flow {
     last_ms: Option<u64>,
     paced: u8,
     fast: u8,
+    fast_pressure_ms: Option<u64>,
+    suspected_until_ms: u64,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone, Copy)]
 enum Pace {
     #[default]
     Unknown,
@@ -114,7 +118,21 @@ impl Reflex {
 
     pub fn admit_flow(&mut self, addr: IpAddr, now_ms: u64, flow: &mut Flow) -> Admission {
         let pace = flow.observe(now_ms, self.policy.rules().per_peer);
-        self.admit_with_pace(addr, now_ms, pace)
+        let mut admission = self.admit_with_pace(addr, now_ms, pace);
+        // Require two separately sampled, raw overages on this connection.
+        // Never label a slower neighbour just because it uses the same NAT.
+        if matches!(pace, Pace::Fast) {
+            if admission.signal.is_some_and(|p| p.peer.is_some()) {
+                if flow.fast_pressure_ms.is_some_and(|last| {
+                    (SAMPLE_MS..=PRESSURE_MS).contains(&now_ms.saturating_sub(last))
+                }) {
+                    flow.suspected_until_ms = now_ms.saturating_add(MAX_PROPOSAL_AGE_MS);
+                }
+                flow.fast_pressure_ms = Some(now_ms);
+            }
+            admission.suspected_automation = now_ms < flow.suspected_until_ms;
+        }
+        admission
     }
 
     fn admit_with_pace(&mut self, addr: IpAddr, now_ms: u64, pace: Pace) -> Admission {
@@ -332,6 +350,7 @@ impl Peer {
             rejected,
             signal,
             model_baseline_rejected,
+            ..Admission::default()
         }
     }
 }

@@ -27,6 +27,8 @@ struct Config {
     dependencies: Vec<Dependency>,
     policy: Rules,
     #[serde(default)]
+    agent_notice: crate::notice::Settings,
+    #[serde(default)]
     limits: Limits,
     #[serde(default)]
     dashboard: Option<DashboardConfig>,
@@ -73,6 +75,7 @@ pub(crate) struct Compiled {
     pub asset: AssetId,
     pub dependency_assets: Vec<AssetId>,
     pub policy: Policy,
+    pub agent_notice: crate::notice::Settings,
     pub limits: Limits,
     pub graph: StateGraph,
     pub reflex: Reflex,
@@ -156,6 +159,7 @@ impl Compiled {
             .transpose()?;
         Ok(Self {
             config_path: config.to_owned(),
+            agent_notice: parsed.agent_notice.validate()?,
             cerebral: parsed
                 .cerebral
                 .map(crate::model::Settings::build)

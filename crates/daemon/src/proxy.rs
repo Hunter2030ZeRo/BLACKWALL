@@ -29,6 +29,7 @@ use tokio::time::{sleep, timeout};
 
 use crate::config::Limits;
 use crate::engine::Engine;
+use crate::notice::{self, Evidence, Outcome};
 
 type ProxyBody = UnsyncBoxBody<Bytes, hyper::Error>;
 
@@ -89,8 +90,30 @@ impl Proxy {
         let admission = self
             .engine
             .admit(peer, &mut flow.lock().expect("connection flow"));
+        let hint =
+            self.engine
+                .notices
+                .classify(peer, request.headers(), admission.suspected_automation);
+        let audit = |evidence, outcome| {
+            self.engine.notices.record(
+                self.engine.asset,
+                self.engine.now(),
+                peer,
+                evidence,
+                outcome,
+            );
+        };
         if admission.rejected {
-            let mut response = reply(StatusCode::TOO_MANY_REQUESTS, "Request rate exceeded\n");
+            let mut response = if let Some(evidence) = hint {
+                audit(evidence, Outcome::ReflexDenied);
+                let mut denied = reply(StatusCode::TOO_MANY_REQUESTS, notice::MESSAGE);
+                denied
+                    .headers_mut()
+                    .insert(notice::HEADER, HeaderValue::from_static(notice::MESSAGE));
+                denied
+            } else {
+                reply(StatusCode::TOO_MANY_REQUESTS, "Request rate exceeded\n")
+            };
             #[cfg(feature = "soak-attribution")]
             if peer.is_loopback() && admission.model_baseline_rejected == Some(false) {
                 response
@@ -103,7 +126,13 @@ impl Proxy {
             return response;
         }
 
+        if let Some(evidence) = hint
+            && (evidence == Evidence::OperatorConfirmed || admission.signal.is_some())
+        {
+            audit(evidence, Outcome::Observed);
+        }
         let (mut parts, body) = request.into_parts();
+        parts.headers.remove(notice::HEADER);
         let mut upstream = hyper::http::uri::Parts::default();
         upstream.scheme = Some(Scheme::HTTP);
         upstream.authority = Some(self.authority.clone());
@@ -148,6 +177,25 @@ impl Proxy {
                 self.engine.upstream(status);
                 let (mut parts, body) = response.into_parts();
                 strip_hop_headers(&mut parts.headers);
+                parts.headers.remove(notice::HEADER);
+                if let Some(evidence) = hint
+                    && matches!(
+                        parts.status,
+                        StatusCode::UNAUTHORIZED
+                            | StatusCode::FORBIDDEN
+                            | StatusCode::TOO_MANY_REQUESTS
+                    )
+                {
+                    audit(evidence, Outcome::UpstreamDenied);
+                    if self.engine.policy.reject_excess() {
+                        parts
+                            .headers
+                            .insert(notice::HEADER, HeaderValue::from_static(notice::MESSAGE));
+                        parts
+                            .headers
+                            .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+                    }
+                }
                 #[cfg(feature = "soak-attribution")]
                 if peer.is_loopback() {
                     parts.headers.remove("x-bw-soak");
