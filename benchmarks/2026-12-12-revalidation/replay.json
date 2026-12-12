@@ -1,0 +1,80 @@
+[
+  {
+    "original_event": 3319,
+    "target_ms": 22872,
+    "measured_ms": 22871,
+    "fresh_pressure": false,
+    "execution": "stale_evidence",
+    "pressure_age_ms": null,
+    "probe_status": [
+      200,
+      200
+    ],
+    "extra_reject": 0
+  },
+  {
+    "original_event": 3319,
+    "target_ms": 22872,
+    "measured_ms": 22872,
+    "fresh_pressure": true,
+    "execution": "applied",
+    "pressure_age_ms": 600,
+    "probe_status": [
+      200,
+      429
+    ],
+    "extra_reject": 1
+  },
+  {
+    "original_event": 6024,
+    "target_ms": 24123,
+    "measured_ms": 24123,
+    "fresh_pressure": false,
+    "execution": "stale_evidence",
+    "pressure_age_ms": null,
+    "probe_status": [
+      200,
+      200
+    ],
+    "extra_reject": 0
+  },
+  {
+    "original_event": 6024,
+    "target_ms": 24123,
+    "measured_ms": 24118,
+    "fresh_pressure": true,
+    "execution": "applied",
+    "pressure_age_ms": 599,
+    "probe_status": [
+      200,
+      429
+    ],
+    "extra_reject": 1
+  },
+  {
+    "original_event": 19980,
+    "target_ms": 22061,
+    "measured_ms": 22059,
+    "fresh_pressure": false,
+    "execution": "stale_evidence",
+    "pressure_age_ms": null,
+    "probe_status": [
+      200,
+      200
+    ],
+    "extra_reject": 0
+  },
+  {
+    "original_event": 19980,
+    "target_ms": 22061,
+    "measured_ms": 22060,
+    "fresh_pressure": true,
+    "execution": "applied",
+    "pressure_age_ms": 599,
+    "probe_status": [
+      200,
+      429
+    ],
+    "extra_reject": 1
+  }
+]
