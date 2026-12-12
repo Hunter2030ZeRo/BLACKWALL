@@ -87,9 +87,10 @@ impl Proxy {
         if uri.scheme().is_some() || uri.authority().is_some() || !uri.path().starts_with('/') {
             return reply(StatusCode::BAD_REQUEST, "An origin-form path is required\n");
         }
-        let admission = self
-            .engine
-            .admit(peer, &mut flow.lock().expect("connection flow"));
+        let route = self.engine.route(request.method().as_str(), uri.path());
+        let admission =
+            self.engine
+                .admit_route(peer, &mut flow.lock().expect("connection flow"), route);
         let hint =
             self.engine
                 .notices
@@ -174,7 +175,13 @@ impl Proxy {
                 } else {
                     SystemIntegrity::Nominal
                 };
-                self.engine.upstream(status);
+                self.engine.response(
+                    status,
+                    route,
+                    peer,
+                    response.status().as_u16(),
+                    hint == Some(Evidence::OperatorConfirmed),
+                );
                 let (mut parts, body) = response.into_parts();
                 strip_hop_headers(&mut parts.headers);
                 parts.headers.remove(notice::HEADER);

@@ -59,7 +59,7 @@ function uptime(milliseconds, compact = false) {
 function assetName(id) { return snapshot?.asset_graph.assets[id]?.name ?? "Asset " + id; }
 function assetState(id) { return snapshot?.states.find(state => state.asset === id); }
 function tone(value) {
-  if (["nominal", "allow", "applied", "clear"].includes(value)) return "good";
+  if (["nominal", "allow", "applied", "guard_installed", "clear"].includes(value)) return "good";
   if (["limited", "deny", "damaged", "compromised", "policy_denied"].includes(value)) return "bad";
   if (["degraded", "suspicious", "contained", "under_attack", "inspect", "require_approval"].includes(value)) return "warn";
   return "";
@@ -139,12 +139,35 @@ function renderModel(state) {
   byId("model-state").replaceChildren(tag(label, state.error ? "bad" : result ? "good" : ""));
   setText("model-info", [state.model, "Generation " + state.generation,
     numbers.format(state.started) + " started", numbers.format(state.skipped) + " skipped",
-    numbers.format(state.failed) + " failed", state.allow_rate_limit ? "Policy gated" : "Advisory only"
+    numbers.format(state.failed) + " failed", (state.pending ?? 0) + " queued",
+    numbers.format(state.coalesced ?? 0) + " merged", state.allow_rate_limit ? "Policy gated" : "Advisory only"
   ].join(" · "));
   const summary = result ? "Proposed " + humanize(result.action) + " · " + result.summary
     : state.error ? humanize(state.error) + " · Reflex continues independently."
-    : state.running ? "Review in progress" : "Waiting for a pressure or integrity signal.";
+    : state.running ? "Review in progress" : "Waiting for an access incident or integrity change.";
   setText("model-result", (state.trigger ? "Event #" + state.trigger + " · " : "") + summary);
+  for (const [index, guard] of (snapshot.access_guards ?? []).entries()) {
+    if (!guard.upstream_denied) continue;
+    const active = guard.until_ms > snapshot.uptime_ms;
+    const row = element("li", undefined, "agent-row");
+    const content = element("div");
+    content.append(element("strong", "Route " + index),
+      element("p", guard.upstream_denied + " upstream denials · " + guard.reflex_rejected +
+        " initial limits · " + guard.policy_rejected + " policy limits · " + guard.recovered + " recovered"));
+    row.append(icon("shield"), content, tag(active ? "Guard active" : "Monitoring", active ? "warn" : ""));
+    findings.append(row);
+  }
+  for (const attempt of (state.attempts ?? []).slice(-3).reverse()) {
+    const row = element("li", undefined, "agent-row");
+    const details = element("div");
+    const [phase, error] = attempt.failure ?? [];
+    const label = phase?.worker ?? phase ?? attempt.basis ?? attempt.action;
+    const outcome = error ?? attempt.outcome?.result ?? attempt.action;
+    details.append(button("Event #" + attempt.trigger, () => showEvent(attempt.trigger)),
+      element("p", humanize(label) + " · " + attempt.elapsed_ms + " ms"));
+    row.append(icon("layers"), details, tag(humanize(outcome), error ? "bad" : tone(outcome)));
+    findings.append(row);
+  }
   for (const item of result?.findings ?? []) {
     const row = element("li", undefined, "agent-row");
     const content = element("div");
@@ -157,6 +180,10 @@ function renderModel(state) {
 function eventType(record) { return record.signal?.kind ?? record.type; }
 function eventInfo(record) {
   const kind = eventType(record);
+  if (kind === "access") {
+    const s = record.signal;
+    return ["Route " + s.route + " · episode " + s.episode + " · " + s.repeat_peers + " repeat sources", "suspicious"];
+  }
   if (kind === "pressure") {
     return [record.signal.peer ? "Request pressure from " + record.signal.peer : "Shared overflow budget",
       record.signal.rejected ? "limited" : "observed"];
@@ -168,7 +195,7 @@ function eventInfo(record) {
   if (kind === "recommendation") {
     return [humanize(record.recommendation.action) + " recommendation", record.decision];
   }
-  if (kind === "execution") return ["Temporary rate limit", record.outcome.result];
+  if (kind === "execution") return [record.outcome.result === "guard_installed" ? "Route " + record.outcome.route + " guard" : "Temporary rate limit", record.outcome.result];
   return [humanize(kind), ""];
 }
 function renderEventRows(records, bodyId, emptyMessage) {
@@ -202,6 +229,13 @@ function showEvent(id) {
     addDetail(list, "Uptime", "+" + uptime(record.at_ms));
     addDetail(list, "Outcome", tag(humanize(outcome), tone(outcome)));
     addDetail(list, "Peer IP", record.signal?.peer ?? record.recommendation?.peer);
+    if (record.signal?.kind === "access") {
+      const s = record.signal;
+      addDetail(list, "Upstream 401 / 403", s.unauthorized + " / " + s.forbidden);
+      addDetail(list, "Persistent sources", String(s.persistent_peers));
+      addDetail(list, "Confirmed agents", String(s.confirmed_peers));
+      addDetail(list, "Recovered", String(s.recovered));
+    }
     const rec = record.recommendation;
     if (rec) {
       const reason = rec.reason === "impaired_asset"

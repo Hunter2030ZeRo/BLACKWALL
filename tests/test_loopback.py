@@ -57,7 +57,7 @@ class Upstream(http.server.BaseHTTPRequestHandler):
 
 
 @contextlib.contextmanager
-def service(mode, agent=False, unavailable=False, dashboard=False, cerebral=None, started=None, agent_notice=None):
+def service(mode, agent=False, unavailable=False, dashboard=False, cerebral=None, started=None, agent_notice=None, access_routes=None):
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Upstream) as upstream:
         thread = threading.Thread(target=upstream.serve_forever, daemon=True)
         thread.start()
@@ -86,6 +86,9 @@ def service(mode, agent=False, unavailable=False, dashboard=False, cerebral=None
                     token_path.chmod(0o600)
                     data["dashboard"] = {"listen": "127.0.0.1:0", "token_file": token_path.name}
                 data["policy"].update(mode=mode, per_peer={"per_second": 4, "burst": 2})
+                if access_routes is not None:
+                    data["access_routes"] = access_routes
+                    data["policy"]["per_peer"] = {"per_second": 500, "burst": 200}
                 if agent:
                     data["policy"]["agent_limit"] = {
                         "budget": {"per_second": 1, "burst": 1},

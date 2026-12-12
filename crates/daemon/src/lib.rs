@@ -95,6 +95,7 @@ async fn run(
         config.reflex,
         inbox,
         notice::Notices::new(config.agent_notice)?,
+        config.access_routes,
     ));
     if dashboard.is_some() {
         engine.sample_activity();

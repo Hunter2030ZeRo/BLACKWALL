@@ -232,7 +232,7 @@ class Arm:
             model = json.loads((ROOT / "examples/cerebral.json").read_text())["cerebral"]
             if model["planner"]["endpoint"] != "http://127.0.0.1:18976/v1/chat/completions" or model.get("workers"):
                 raise ValueError("CUDA test requires the local model example")
-            self.model = config["cerebral"] = dict(model, allow_rate_limit=True)
+            self.model = config["cerebral"] = dict(model, allow_rate_limit=True, review_pressure=True)
         path = self.sock.with_suffix(".json")
         path.write_text(json.dumps(config))
         if self.compose:

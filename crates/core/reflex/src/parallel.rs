@@ -79,7 +79,7 @@ impl Agent for ParallelAgent {
             let finding = catch_unwind(|| match ROLES[index] {
                 AgentRole::TrafficPressure => match event.kind {
                     SignalKind::Pressure(pressure) => Some(traffic_finding(graph, event, pressure)),
-                    SignalKind::Integrity { .. } => None,
+                    SignalKind::Integrity { .. } | SignalKind::Access(_) => None,
                 },
                 AgentRole::ServiceIntegrity => Some(AgentFinding::Service {
                     integrity: graph.integrity(protected),

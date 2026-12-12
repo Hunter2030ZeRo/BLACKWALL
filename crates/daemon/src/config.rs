@@ -27,6 +27,8 @@ struct Config {
     dependencies: Vec<Dependency>,
     policy: Rules,
     #[serde(default)]
+    access_routes: Vec<AccessRoute>,
+    #[serde(default)]
     agent_notice: crate::notice::Settings,
     #[serde(default)]
     limits: Limits,
@@ -68,7 +70,15 @@ impl Default for Limits {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AccessRoute {
+    pub method: String,
+    pub path: String,
+}
+
 pub(crate) struct Compiled {
+    pub access_routes: Vec<AccessRoute>,
     pub listener: SocketAddr,
     pub upstream: SocketAddr,
     pub upstream_host: Option<Authority>,
@@ -150,6 +160,25 @@ impl Compiled {
                 Ok(authority)
             })
             .transpose()?;
+        if parsed.access_routes.len() > 16
+            || parsed.access_routes.iter().enumerate().any(|(i, r)| {
+                !matches!(
+                    r.method.as_str(),
+                    "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
+                ) || r.path.len() > 512
+                    || !r.path.starts_with('/')
+                    || r.path.contains(['?', '#'])
+                    || r.path.bytes().any(|b| !b.is_ascii_graphic())
+                    || parsed.access_routes[..i]
+                        .iter()
+                        .any(|other| other.method == r.method && other.path == r.path)
+            })
+        {
+            return Err(invalid(
+                "access_routes requires up to 16 distinct method and exact path pairs",
+            )
+            .into());
+        }
         let policy = Policy::compile(parsed.policy, protected.critical).map_err(invalid)?;
         let reflex = Reflex::new(policy, parsed.limits.peer_sets).map_err(invalid)?;
         let graph = StateGraph::new(graph, parsed.limits.event_capacity).map_err(invalid)?;
@@ -158,6 +187,7 @@ impl Compiled {
             .map(|dashboard| Dashboard::load(dashboard, config))
             .transpose()?;
         Ok(Self {
+            access_routes: parsed.access_routes,
             config_path: config.to_owned(),
             agent_notice: parsed.agent_notice.validate()?,
             cerebral: parsed

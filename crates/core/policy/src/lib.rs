@@ -9,7 +9,48 @@ pub use blackwall_event::SystemIntegrity;
 pub use decision::Decision;
 pub use status::{SystemStatus, ThreatStatus};
 
+use blackwall_event::AccessWindow;
 use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Basis {
+    MultiSource,
+    Persistent,
+    Confirmed,
+    Uncertain,
+}
+
+impl Basis {
+    pub fn matches(self, repeat: u16, persistent: u16, confirmed: u16) -> bool {
+        match self {
+            Self::MultiSource => repeat >= 2,
+            Self::Persistent => persistent > 0,
+            Self::Confirmed => confirmed > 0,
+            Self::Uncertain => false,
+        }
+    }
+}
+
+/// A short-lived template authorized for one specific local observation.
+#[derive(Debug, Clone, Copy)]
+pub struct GuardPlan {
+    basis: Basis,
+    source: AccessWindow,
+    duration_ms: u64,
+}
+
+impl GuardPlan {
+    pub fn source(self) -> AccessWindow {
+        self.source
+    }
+    pub fn duration_ms(self) -> u64 {
+        self.duration_ms
+    }
+    pub fn basis(self) -> Basis {
+        self.basis
+    }
+}
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -87,11 +128,31 @@ impl Policy {
         self.rules.mode == Mode::Enforce
     }
 
+    /// Only a locally bound route may use this profile. Never interpret a
+    /// model-supplied peer, duration or rule as an authorization.
+    pub fn guard_plan(self, source: AccessWindow, basis: Basis) -> Option<GuardPlan> {
+        if !self.reject_excess()
+            || self.critical
+            || !basis.matches(
+                source.repeat_peers,
+                source.persistent_peers,
+                source.confirmed_peers,
+            )
+        {
+            return None;
+        }
+        Some(GuardPlan {
+            source,
+            basis,
+            duration_ms: self.rules.agent_limit?.duration_ms,
+        })
+    }
+
     pub fn decide(self, action: Action, has_peer: bool) -> Decision {
         match action {
             Action::Observe | Action::Inspect => Decision::Allow,
             Action::RateLimit if has_peer && self.rules.agent_limit.is_some() => Decision::Allow,
-            Action::RateLimit => Decision::Deny,
+            Action::GuardRoute | Action::RateLimit => Decision::Deny,
             Action::Block | Action::Isolate if self.critical => Decision::Deny,
             Action::Block | Action::Isolate | Action::Restore => Decision::RequireApproval,
         }

@@ -1,0 +1,60 @@
+{
+  "listener": "127.0.0.1:8080",
+  "upstream": "127.0.0.1:8081",
+  "protected_asset": 1,
+  "access_routes": [
+    {
+      "method": "POST",
+      "path": "/login"
+    }
+  ],
+  "assets": [
+    {
+      "id": 1,
+      "name": "web",
+      "kind": "service"
+    },
+    {
+      "id": 2,
+      "name": "database",
+      "kind": "dependency",
+      "critical": true
+    }
+  ],
+  "dependencies": [
+    {
+      "source": 1,
+      "target": 2
+    }
+  ],
+  "policy": {
+    "mode": "enforce",
+    "per_peer": {
+      "per_second": 30,
+      "burst": 60
+    },
+    "overflow": {
+      "per_second": 500,
+      "burst": 1000
+    },
+    "agent_limit": {
+      "duration_ms": 8000,
+      "budget": {
+        "per_second": 5,
+        "burst": 5
+      }
+    }
+  },
+  "cerebral": {
+    "planner": {
+      "api": "chat_completions",
+      "endpoint": "http://127.0.0.1:18976/v1/chat/completions",
+      "model": "blackwall-local",
+      "format": "schema"
+    },
+    "interval_ms": 30000,
+    "timeout_ms": 240000,
+    "allow_rate_limit": true,
+    "review_pressure": false
+  }
+}

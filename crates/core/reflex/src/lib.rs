@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
+mod access;
 mod agent;
+pub use access::{AccessGuard, GuardStats, Install};
 mod parallel;
 
 pub use agent::{Agent, CorrelationAgent};

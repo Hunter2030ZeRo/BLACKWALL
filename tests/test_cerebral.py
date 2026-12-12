@@ -50,7 +50,7 @@ def models(reply, timeout=4000, *, bearer=None):
             yield {
                 "planner": dict(api="chat_completions", model="planner", endpoint=url+"/v1/chat/completions"),
                 "workers": {"traffic": dict(api="ollama", model="edge", endpoint=url+"/api/chat")},
-                "timeout_ms": timeout, "interval_ms": 1000,
+                "timeout_ms": timeout, "interval_ms": 1000, "review_pressure": True,
             }
         finally:
             server.shutdown()

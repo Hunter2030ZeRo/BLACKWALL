@@ -10,11 +10,12 @@ use blackwall_event::{AssetId, IntegritySource, Signal, SignalKind, SystemIntegr
 use blackwall_graph::{EventId, EventKind, Execution, Rationale, StateGraph};
 use blackwall_policy::{Action, Decision, Policy, Rules};
 use blackwall_reflex::Agent;
-use blackwall_reflex::{Admission, Flow, LeaseResult, Reflex};
+use blackwall_reflex::{AccessGuard, Admission, Flow, GuardStats, Install, LeaseResult, Reflex};
 use serde::Serialize;
 use tokio::sync::{mpsc, oneshot};
 
 pub(crate) enum Message {
+    Tick,
     Reload(Option<Box<model::Settings>>),
     Reviewed(Box<model::Completed>),
     Signal(Signal),
@@ -40,6 +41,7 @@ pub(crate) struct Proposal {
 
 struct FastPath {
     reflex: Reflex,
+    guards: Vec<AccessGuard>,
     upstream: SystemIntegrity,
     reported: SystemIntegrity,
 }
@@ -49,6 +51,7 @@ pub(crate) struct Engine {
     pub policy: Policy,
     pub queue: mpsc::Sender<Message>,
     pub notices: notice::Notices,
+    routes: Vec<crate::config::AccessRoute>,
     epoch: Instant,
     fast: Mutex<FastPath>,
     forwarded: AtomicU64,
@@ -85,6 +88,7 @@ impl Engine {
         reflex: Reflex,
         queue: mpsc::Sender<Message>,
         notices: notice::Notices,
+        routes: Vec<crate::config::AccessRoute>,
     ) -> Self {
         Self {
             asset,
@@ -94,9 +98,11 @@ impl Engine {
             epoch: Instant::now(),
             fast: Mutex::new(FastPath {
                 reflex,
+                guards: routes.iter().map(|_| AccessGuard::default()).collect(),
                 upstream: SystemIntegrity::Unknown,
                 reported: SystemIntegrity::Unknown,
             }),
+            routes,
             forwarded: AtomicU64::new(0),
             rejected: AtomicU64::new(0),
             dropped: AtomicU64::new(0),
@@ -108,10 +114,33 @@ impl Engine {
         self.epoch.elapsed().as_millis() as u64
     }
 
-    pub fn admit(&self, peer: IpAddr, flow: &mut Flow) -> Admission {
+    pub fn route(&self, method: &str, path: &str) -> Option<u8> {
+        self.routes
+            .iter()
+            .position(|r| r.method == method && r.path == path)
+            .map(|i| i as u8)
+    }
+
+    #[cfg(test)]
+    fn admit(&self, peer: IpAddr, flow: &mut Flow) -> Admission {
+        self.admit_route(peer, flow, None)
+    }
+
+    pub fn admit_route(&self, peer: IpAddr, flow: &mut Flow, route: Option<u8>) -> Admission {
         let mut fast = self.fast.lock().expect("fast path lock");
         let now = self.now();
-        let admission = fast.reflex.admit_flow(peer, now, flow);
+        // Route-local rejections must not drain credit from unrelated requests.
+        let admission = if self.policy.reject_excess()
+            && let Some(i) = route
+            && fast.guards[i as usize].reject(peer.to_canonical(), now)
+        {
+            Admission {
+                rejected: true,
+                ..Admission::default()
+            }
+        } else {
+            fast.reflex.admit_flow(peer, now, flow)
+        };
         drop(fast);
         if admission.rejected {
             self.rejected.fetch_add(1, Relaxed);
@@ -129,8 +158,30 @@ impl Engine {
     }
 
     pub fn upstream(&self, status: SystemIntegrity) {
+        self.response(
+            status,
+            None,
+            std::net::Ipv4Addr::UNSPECIFIED.into(),
+            0,
+            false,
+        );
+    }
+
+    pub fn response(
+        &self,
+        status: SystemIntegrity,
+        route: Option<u8>,
+        peer: IpAddr,
+        code: u16,
+        confirmed: bool,
+    ) {
         let mut fast = self.fast.lock().expect("fast path lock");
         fast.upstream = status;
+        if status.impaired() {
+            for guard in &mut fast.guards {
+                guard.revoke(self.now());
+            }
+        }
         if fast.reported != status {
             let kind = SignalKind::Integrity {
                 integrity: status,
@@ -144,6 +195,76 @@ impl Engine {
                 fast.reported = status;
             }
         }
+        if let Some(route) = route {
+            let now = self.now();
+            if let Some(window) = fast.guards[route as usize].observe(
+                route,
+                peer.to_canonical(),
+                code,
+                confirmed,
+                now,
+            ) {
+                self.emit(Message::Signal(Signal {
+                    asset: self.asset,
+                    at_ms: now,
+                    kind: SignalKind::Access(window),
+                }));
+            }
+        }
+    }
+
+    fn revoke_guards(&self) {
+        let mut fast = self.fast.lock().expect("fast path lock");
+        for guard in &mut fast.guards {
+            guard.revoke(self.now());
+        }
+    }
+
+    pub fn guard_active(&self, route: u8) -> bool {
+        self.fast.lock().expect("fast path lock").guards[route as usize]
+            .stats
+            .until_ms
+            > self.now()
+    }
+
+    pub fn route_history(&self, route: u8) -> blackwall_cerebral::RouteHistory {
+        let s = self.fast.lock().expect("fast path lock").guards[route as usize].stats;
+        blackwall_cerebral::RouteHistory {
+            guards_installed: s.installed,
+            policy_rejected: s.policy_rejected,
+            recovered: s.recovered,
+            untracked: s.untracked,
+        }
+    }
+
+    fn guards(&self) -> Vec<GuardStats> {
+        let fast = self.fast.lock().expect("fast path lock");
+        fast.guards.iter().map(|g| g.stats).collect()
+    }
+
+    fn guard(&self, signal: Signal, plan: blackwall_policy::GuardPlan) -> (u64, Execution) {
+        let mut fast = self.fast.lock().expect("fast path lock");
+        let now = self.now();
+        if fast.upstream != SystemIntegrity::Nominal {
+            return (now, Execution::ImpairedUpstream);
+        }
+        let window = plan.source();
+        let result = fast.guards[window.route as usize].install(plan, signal.at_ms, now);
+        (
+            now,
+            match result {
+                Install::Applied {
+                    until_ms,
+                    observed_ms,
+                } => Execution::GuardInstalled {
+                    route: window.route,
+                    until_ms,
+                    revalidated_ms: observed_ms,
+                },
+                Install::Active => Execution::AlreadyActive,
+                Install::Stale => Execution::StaleEvidence,
+            },
+        )
     }
 
     pub fn execute(&self, proposal: Proposal) {
@@ -252,6 +373,10 @@ pub(crate) fn spawn(
                     break;
                 };
                 let (signal, reply) = match message {
+                    Message::Tick => {
+                        if let Some(c) = &mut cerebral { c.wake(&graph, &engine); }
+                        continue;
+                    }
                     Message::Reload(settings) => {
                         generation += 1;
                         match settings
@@ -259,6 +384,7 @@ pub(crate) fn spawn(
                             .transpose()
                         {
                             Ok(updated) => {
+                                engine.revoke_guards();
                                 if let Some(previous) = std::mem::replace(&mut cerebral, updated) {
                                     previous.shutdown();
                                 }
@@ -274,7 +400,11 @@ pub(crate) fn spawn(
                         if let Some(controller) = &mut cerebral
                             && let Some(rec) = controller.complete(&graph, *result, engine.now())
                         {
-                            propose(&engine, &mut graph, rec, signal, trigger, &proposals);
+                            let outcome = propose(&engine, &mut graph, rec, signal, trigger, &proposals, controller.guard_basis());
+                            controller.record_outcome(outcome);
+                        }
+                        if let Some(controller) = &mut cerebral {
+                            controller.dispatch(&graph, &engine);
                         }
                         continue;
                     }
@@ -302,6 +432,7 @@ pub(crate) fn spawn(
                             policy: Rules,
                             metrics: Metrics,
                             agent_notice: notice::Snapshot,
+                            access_guards: Vec<GuardStats>,
                             agents: &'a [blackwall_reflex::AgentStatus],
                             cerebral: Option<&'a model::Status>,
                             activity: Vec<ActivityPoint>,
@@ -316,6 +447,7 @@ pub(crate) fn spawn(
                                 policy: engine.policy.rules(),
                                 metrics: engine.metrics(),
                                 agent_notice: engine.notices.snapshot(),
+                                access_guards: engine.guards(),
                                 agents: agent.workers(),
                                 cerebral: cerebral.as_ref().map(|c| &c.status),
                                 activity: engine
@@ -339,11 +471,14 @@ pub(crate) fn spawn(
                 let Some(trigger) = graph.record_signal(signal) else {
                     continue;
                 };
+                if matches!(signal.kind, SignalKind::Integrity { integrity, .. } if integrity.impaired()) {
+                    engine.revoke_guards();
+                }
                 if let Some(reply) = reply {
                     let _ = reply.send(());
                 }
                 if let Some(rec) = agent.assess(&graph, signal) {
-                    propose(&engine, &mut graph, rec, signal, trigger, &proposals);
+                    propose(&engine, &mut graph, rec, signal, trigger, &proposals, None);
                 }
                 if let Some(controller) = &mut cerebral {
                     controller.submit(&graph, &engine, signal, trigger);
@@ -362,7 +497,8 @@ fn propose(
     signal: Signal,
     trigger: EventId,
     proposals: &mpsc::Sender<Proposal>,
-) {
+    basis: Option<blackwall_policy::Basis>,
+) -> Option<Execution> {
     let matching_peer = matches!(signal.kind, SignalKind::Pressure(p)
         if p.peer.is_some() && p.peer == recommendation.peer);
     let mut decision = engine.policy.decide(
@@ -375,13 +511,39 @@ fn propose(
     {
         decision = Decision::Deny;
     }
+    let plan = match (signal.kind, basis) {
+        (SignalKind::Access(w), Some(basis))
+            if recommendation.action == Action::GuardRoute
+                && matches!(recommendation.rationale, Rationale::ModelReview)
+                && signal.asset == engine.asset
+                && graph.integrity(signal.asset) == SystemIntegrity::Nominal
+                && graph.impaired_asset(signal.asset).is_none() =>
+        {
+            engine.policy.guard_plan(w, basis)
+        }
+        _ => None,
+    };
+    if plan.is_some() {
+        decision = Decision::Allow;
+    }
     let kind = EventKind::Recommendation {
         recommendation,
         decision,
     };
-    let Some(event) = graph.append(signal.asset, engine.now(), Some(trigger), kind) else {
-        return;
-    };
+    let event = graph.append(signal.asset, engine.now(), Some(trigger), kind)?;
+    if let Some(plan) = plan {
+        let (at, outcome) = engine.guard(signal, plan);
+        graph.append(
+            signal.asset,
+            at,
+            Some(event),
+            EventKind::Execution { outcome },
+        );
+        return Some(outcome);
+    }
+    if decision == Decision::Deny {
+        return Some(Execution::PolicyDenied);
+    }
     if decision == Decision::Allow
         && recommendation.action == Action::RateLimit
         && let Some(peer) = recommendation.peer
@@ -402,6 +564,7 @@ fn propose(
                 Some(event),
                 EventKind::Execution { outcome },
             );
+            return Some(outcome);
         } else if proposals.try_send(proposal).is_err() {
             graph.append(
                 signal.asset,
@@ -413,6 +576,7 @@ fn propose(
             );
         }
     }
+    None
 }
 
 #[cfg(test)]
@@ -477,6 +641,7 @@ mod tests {
             Reflex::new(policy, 1024).unwrap(),
             send,
             notice::Notices::new(Default::default()).unwrap(),
+            vec![],
         ));
         let worker = spawn(
             Arc::downgrade(&engine),

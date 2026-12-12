@@ -75,9 +75,24 @@ pub struct Pressure {
     pub traffic: Option<TrafficWindow>,
 }
 
+/// Only upstream denials count. Local rejections cannot sustain this evidence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct AccessWindow {
+    pub route: u8,
+    pub episode: u64,
+    pub repeat_peers: u16,
+    pub persistent_peers: u16,
+    pub confirmed_peers: u16,
+    pub unauthorized: u32,
+    pub forbidden: u32,
+    pub recovered: u32,
+    pub reflex_rejected: u32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SignalKind {
+    Access(AccessWindow),
     Pressure(Pressure),
     Integrity {
         integrity: SystemIntegrity,

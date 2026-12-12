@@ -1,8 +1,10 @@
 //! Owned by the graph thread. Model I/O runs on an isolated Tokio runtime.
-use blackwall_cerebral::{Config, Coordinator, Failure, Incident, Review};
+use blackwall_cerebral::{Config, Coordinator, Failure, Incident, Phase, Review};
 use blackwall_event::{Signal, SignalKind, SystemIntegrity};
-use blackwall_graph::{EventId, Rationale, Recommendation, StateGraph};
+use blackwall_graph::{EventId, Execution, Rationale, Recommendation, StateGraph};
+use blackwall_policy::Action;
 use serde::Serialize;
+use std::collections::VecDeque;
 use tokio::runtime::Runtime;
 
 use crate::engine::{Engine, Message};
@@ -11,6 +13,7 @@ pub struct Settings {
     coordinator: Coordinator,
     interval_ms: u64,
     allow_rate_limit: bool,
+    review_pressure: bool,
 }
 
 impl Settings {
@@ -18,6 +21,7 @@ impl Settings {
         Ok(Self {
             interval_ms: config.interval_ms,
             allow_rate_limit: config.allow_rate_limit,
+            review_pressure: config.review_pressure,
             coordinator: config.build()?,
         })
     }
@@ -28,7 +32,30 @@ pub struct Completed {
     pub trigger: EventId,
     pub signal: Signal,
     repeated: bool,
-    result: Result<Review, Failure>,
+    result: Result<Review, (Phase, Failure)>,
+    started_ms: u64,
+}
+
+const MAX_PENDING: usize = 16;
+const HISTORY: usize = 128;
+
+#[derive(Serialize)]
+struct Attempt {
+    trigger: EventId,
+    started_ms: u64,
+    elapsed_ms: u64,
+    route: Option<u8>,
+    episode: Option<u64>,
+    action: Option<Action>,
+    basis: Option<blackwall_policy::Basis>,
+    failure: Option<(Phase, Failure)>,
+    outcome: Option<Execution>,
+}
+
+#[derive(Clone, Copy)]
+struct Pending {
+    signal: Signal,
+    trigger: EventId,
 }
 
 #[derive(Serialize)]
@@ -36,8 +63,16 @@ pub struct Status {
     model: String,
     generation: u64,
     allow_rate_limit: bool,
+    review_pressure: bool,
     started: u64,
     skipped: u64,
+    reflex_only: u64,
+    coalesced: u64,
+    dropped: u64,
+    expired: u64,
+    pending: usize,
+    active_guard_skips: u64,
+    attempts: VecDeque<Attempt>,
     failed: u64,
     running: bool,
     trigger: Option<EventId>,
@@ -50,6 +85,8 @@ pub struct Controller {
     settings: Settings,
     runtime: Runtime,
     next_ms: u64,
+    pending: VecDeque<Pending>,
+    wake_scheduled: bool,
     pub status: Status,
 }
 
@@ -66,8 +103,16 @@ impl Controller {
                 model: settings.coordinator.model().to_owned(),
                 generation,
                 allow_rate_limit: settings.allow_rate_limit,
+                review_pressure: settings.review_pressure,
                 started: 0,
                 skipped: 0,
+                reflex_only: 0,
+                coalesced: 0,
+                dropped: 0,
+                expired: 0,
+                pending: 0,
+                active_guard_skips: 0,
+                attempts: VecDeque::with_capacity(HISTORY),
                 failed: 0,
                 running: false,
                 trigger: None,
@@ -76,6 +121,8 @@ impl Controller {
                 review: None,
             },
             next_ms: 0,
+            pending: VecDeque::with_capacity(MAX_PENDING),
+            wake_scheduled: false,
             settings,
         })
     }
@@ -92,22 +139,111 @@ impl Controller {
         signal: Signal,
         trigger: EventId,
     ) {
-        if let SignalKind::Integrity { integrity, .. } = signal.kind
-            && !integrity.impaired()
+        match signal.kind {
+            SignalKind::Pressure(_) => {
+                if !self.settings.review_pressure {
+                    self.status.reflex_only += 1;
+                } else if self.status.running
+                    || engine.now() < self.next_ms
+                    || !self.pending.is_empty()
+                {
+                    self.status.skipped += 1;
+                } else {
+                    self.launch(graph, engine, signal, trigger);
+                }
+                return;
+            }
+            SignalKind::Integrity { integrity, .. } if !integrity.impaired() => return,
+            SignalKind::Access(w) if engine.guard_active(w.route) => {
+                self.status.active_guard_skips += 1;
+                return;
+            }
+            _ => {}
+        }
+        let new = Pending { signal, trigger };
+        // Refresh the evidence in place without losing the original queue position.
+        if let Some(old) = self
+            .pending
+            .iter_mut()
+            .find(|p| match (p.signal.kind, signal.kind) {
+                (SignalKind::Access(a), SignalKind::Access(b)) => a.route == b.route,
+                (SignalKind::Integrity { .. }, SignalKind::Integrity { .. }) => {
+                    p.signal.asset == signal.asset
+                }
+                _ => false,
+            })
         {
+            *old = new;
+            self.status.coalesced += 1;
+        } else {
+            if self.pending.len() == MAX_PENDING {
+                self.status.dropped += 1;
+                if matches!(signal.kind, SignalKind::Access(_)) {
+                    return;
+                }
+                self.pending.pop_back();
+            }
+            self.pending.push_back(new);
+        }
+        self.dispatch(graph, engine);
+    }
+
+    pub fn wake(&mut self, graph: &StateGraph, engine: &Engine) {
+        self.wake_scheduled = false;
+        self.dispatch(graph, engine);
+    }
+
+    pub fn dispatch(&mut self, graph: &StateGraph, engine: &Engine) {
+        self.status.pending = self.pending.len();
+        if self.status.running || self.pending.is_empty() {
             return;
         }
+        let now = engine.now();
+        if now < self.next_ms {
+            if !self.wake_scheduled {
+                self.wake_scheduled = true;
+                let delay = std::time::Duration::from_millis(self.next_ms - now);
+                let queue = engine.queue.downgrade();
+                self.runtime.spawn(async move {
+                    tokio::time::sleep(delay).await;
+                    if let Some(tx) = queue.upgrade() {
+                        let _ = tx.send(Message::Tick).await;
+                    }
+                });
+            }
+            return;
+        }
+        while let Some(Pending { signal, trigger }) = self.pending.pop_front() {
+            self.status.pending = self.pending.len();
+            let eligible = match signal.kind {
+                SignalKind::Access(w) => {
+                    now.saturating_sub(signal.at_ms) <= 2000 && !engine.guard_active(w.route)
+                }
+                SignalKind::Integrity { integrity, .. } => {
+                    graph.integrity(signal.asset) == integrity
+                }
+                SignalKind::Pressure(_) => false,
+            };
+            if eligible && graph.events().rev().any(|e| e.id == trigger) {
+                self.launch(graph, engine, signal, trigger);
+                break;
+            }
+            self.status.expired += 1;
+        }
+    }
+
+    fn launch(&mut self, graph: &StateGraph, engine: &Engine, signal: Signal, trigger: EventId) {
         let status = &mut self.status;
-        if status.running || signal.at_ms < self.next_ms {
-            status.skipped += 1;
-            return;
-        }
+        let started_ms = engine.now();
         let mut incident = Incident::capture(graph, engine.asset, signal);
+        if let SignalKind::Access(w) = signal.kind {
+            incident.prior = Some(engine.route_history(w.route));
+        }
         if self.settings.allow_rate_limit {
             incident.temporary_limit = engine.policy.rules().agent_limit;
         }
         let repeated = incident.repeated_peer();
-        self.next_ms = signal.at_ms.saturating_add(self.settings.interval_ms);
+        self.next_ms = started_ms.saturating_add(self.settings.interval_ms);
         status.running = true;
         status.last_ms = None;
         status.started += 1;
@@ -118,20 +254,39 @@ impl Controller {
         let queue = engine.queue.downgrade();
         let model = self.settings.coordinator.clone();
         self.runtime.spawn(async move {
-            let result = tokio::spawn(async move { model.review(incident).await })
+            let result = tokio::spawn(async move { model.investigate(incident).await })
                 .await
-                .unwrap_or(Err(Failure::WorkerFailed));
+                .unwrap_or(Err((Phase::Analysis, Failure::WorkerFailed)));
             if let Some(tx) = queue.upgrade() {
                 let completed = Completed {
                     signal,
                     trigger,
                     repeated,
+                    started_ms,
                     result,
                     generation,
                 };
                 let _ = tx.send(Message::Reviewed(Box::new(completed))).await;
             }
         });
+    }
+
+    pub fn guard_basis(&self) -> Option<blackwall_policy::Basis> {
+        let review = self.status.review.as_ref()?;
+        review
+            .basis
+            .filter(|_| self.settings.allow_rate_limit && review.supports_guard())
+    }
+
+    pub fn record_outcome(&mut self, outcome: Option<Execution>) {
+        if let Some(Execution::GuardInstalled { route, .. }) = outcome {
+            self.pending
+                .retain(|p| !matches!(p.signal.kind, SignalKind::Access(w) if w.route == route));
+            self.status.pending = self.pending.len();
+        }
+        if let Some(attempt) = self.status.attempts.back_mut() {
+            attempt.outcome = outcome;
+        }
     }
 
     pub fn complete(
@@ -149,9 +304,27 @@ impl Controller {
         }
         status.running = false;
         status.last_ms = Some(now);
+        let access = match finished.signal.kind {
+            SignalKind::Access(w) => Some(w),
+            _ => None,
+        };
+        if status.attempts.len() >= HISTORY {
+            status.attempts.pop_front();
+        }
+        status.attempts.push_back(Attempt {
+            trigger: finished.trigger,
+            started_ms: finished.started_ms,
+            elapsed_ms: now.saturating_sub(finished.started_ms),
+            route: access.map(|w| w.route),
+            episode: access.map(|w| w.episode),
+            action: finished.result.as_ref().ok().map(|r| r.action),
+            basis: finished.result.as_ref().ok().and_then(|r| r.basis),
+            failure: finished.result.as_ref().err().copied(),
+            outcome: None,
+        });
         let review = match finished.result {
             Ok(value) => value,
-            Err(error) => {
+            Err((_, error)) => {
                 status.failed += 1;
                 status.error = Some(error);
                 return None;
@@ -162,6 +335,7 @@ impl Controller {
         // No new target or timestamp can come from model output. Evicted evidence
         // cannot be used for a proposal. Reflex checks current pressure at commit.
         if !graph.events().rev().any(|e| e.id == finished.trigger) {
+            self.record_outcome(Some(Execution::StaleEvidence));
             return None;
         }
         let peer = match finished.signal.kind {

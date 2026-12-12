@@ -111,6 +111,11 @@ pub enum Execution {
         #[serde(skip_serializing_if = "Option::is_none")]
         revalidated_ms: Option<u64>,
     },
+    GuardInstalled {
+        route: u8,
+        until_ms: u64,
+        revalidated_ms: u64,
+    },
     PolicyDenied,
     StaleEvidence,
     UntrackedPeer,
@@ -195,6 +200,7 @@ impl StateGraph {
         )?;
         let state = self.current.get_mut(&signal.asset)?;
         match signal.kind {
+            SignalKind::Access(_) => {}
             SignalKind::Pressure(pressure) => {
                 state.pressure = Some((signal.at_ms, pressure.rejected))
             }
