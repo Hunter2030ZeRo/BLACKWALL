@@ -75,3 +75,16 @@ python3 -B tests/compose_smoke.py --local
 ```
 
 별도 루프백 서버로 실모델 API를 시험하려면 `blackwall-local` 별칭과 시험용 키로 Chat Completions 서버를 준비하고 `BLACKWALL_API_KEY_FILE`을 지정한 뒤 `python3 -B tests/compose_smoke.py --live-api-port 18987`을 실행합니다. 이 시험은 해당 포트로 키를 전송하므로 직접 시작한 서버와 임시 키만 사용하세요.
+
+## 2026-12-12 배포 시험 결과
+
+[검증한 커밋](https://github.com/Hunter2030ZeRo/BLACKWALL/tree/d77c10f4adbf69cf5bc39db52e0885a47a87ad36d50e32702a3aea2ee087e208) 기준 Linux amd64, Docker Engine 29.10.1, Compose 5.8.1에서 실행했습니다. 실모델은 Qwen4-35B-A3B UD-IQ4_NL 두 조각을 CPU로 구동했습니다. 임시 서비스의 의존 에셋에 합성 장애 신호를 한 번 기록하고 이벤트 그래프에서 원본 신호와 연결된 `model_review` 제안을 확인했습니다.
+
+| 구성 | Compose 서비스 | 확인 결과 |
+| --- | --- | --- |
+| 기본 | blackwall | 모델 파일·키 없이 빌드와 상태 검사 통과 |
+| 로컬 추론 | blackwall, llm | 두 서비스 모두 healthy. 의존성·정상 사용자 영향 분석 후 `inspect` 제안. 추론 컨테이너 중단 후에도 정상 200·한도 초과 429 확인 |
+| 외부 API 경로 | blackwall | 별도 프로세스의 Qwen 서버가 무인증 요청에 401 반환. 시크릿 인증 후 트래픽·정상 사용자 영향 분석과 `inspect` 제안, 200·429 확인 |
+| 모의 API | blackwall | 임시 Bearer 키를 요구하는 모의 공급자에서 계획·하위 분석 2개·최종 판단 성공 |
+
+로컬 서버는 llama.cpp 빌드 13186, 별도 서버는 빌드 12977을 사용했습니다. 재현 스크립트에서 신호 등록 후 완료 확인까지 각각 97.9초, 100.6초가 걸렸습니다. 모델과 출력이 달라질 수 있는 단일 기능 시험입니다. 외부 API 경로는 같은 호스트의 독립적인 루프백 HTTP 서버에서 검증했습니다. 원격 상용 공급자의 HTTPS·과금·호환성은 시험하지 않았습니다.
