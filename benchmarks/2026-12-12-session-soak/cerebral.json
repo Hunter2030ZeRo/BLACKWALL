@@ -1,0 +1,713 @@
+{
+  "uptime_ms": 1801041,
+  "metrics": {
+    "forwarded_requests": 4603,
+    "rejected_requests": 757,
+    "dropped_messages": 0
+  },
+  "sequences": [
+    {
+      "denied_decisions": 453,
+      "episodes": 40,
+      "recovered": 315,
+      "untracked": 0,
+      "initial_rejected": 24,
+      "review_rejected": 112,
+      "prior_grant_rechecks": 113,
+      "distinct_shape_rechecks": 40,
+      "extensions": 38,
+      "policy_rejected": 621
+    }
+  ],
+  "route_security": [
+    {
+      "report": null,
+      "until_ms": 0,
+      "initial_rejected": 0,
+      "policy_rejected": 0,
+      "extensions": 0,
+      "request_violations": 0,
+      "response_violations": 0,
+      "blocked_requests": 0,
+      "blocked_responses": 0
+    }
+  ],
+  "cerebral": {
+    "model": "blackwall-local",
+    "generation": 1,
+    "allow_rate_limit": false,
+    "allow_containment": false,
+    "allow_session_guard": true,
+    "review_pressure": false,
+    "started": 40,
+    "skipped": 0,
+    "reflex_only": 0,
+    "coalesced": 0,
+    "dropped": 0,
+    "expired": 0,
+    "pending": 0,
+    "active_guard_skips": 0,
+    "attempts": [
+      {
+        "trigger": 2,
+        "started_ms": 12013,
+        "elapsed_ms": 16481,
+        "route": 0,
+        "episode": 1,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 1,
+          "until_ms": 72013
+        }
+      },
+      {
+        "trigger": 3,
+        "started_ms": 28494,
+        "elapsed_ms": 11998,
+        "route": 0,
+        "episode": 2,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 2,
+          "until_ms": 80012
+        }
+      },
+      {
+        "trigger": 8,
+        "started_ms": 102013,
+        "elapsed_ms": 11234,
+        "route": 0,
+        "episode": 3,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 3,
+          "until_ms": 162013
+        }
+      },
+      {
+        "trigger": 9,
+        "started_ms": 113247,
+        "elapsed_ms": 11012,
+        "route": 0,
+        "episode": 4,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 4,
+          "until_ms": 170012
+        }
+      },
+      {
+        "trigger": 14,
+        "started_ms": 192012,
+        "elapsed_ms": 10867,
+        "route": 0,
+        "episode": 5,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 5,
+          "until_ms": 252012
+        }
+      },
+      {
+        "trigger": 15,
+        "started_ms": 202879,
+        "elapsed_ms": 10918,
+        "route": 0,
+        "episode": 6,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 6,
+          "until_ms": 260013
+        }
+      },
+      {
+        "trigger": 20,
+        "started_ms": 282013,
+        "elapsed_ms": 16117,
+        "route": 0,
+        "episode": 7,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 7,
+          "until_ms": 342012
+        }
+      },
+      {
+        "trigger": 21,
+        "started_ms": 298130,
+        "elapsed_ms": 10398,
+        "route": 0,
+        "episode": 8,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 8,
+          "until_ms": 350013
+        }
+      },
+      {
+        "trigger": 26,
+        "started_ms": 372013,
+        "elapsed_ms": 12633,
+        "route": 0,
+        "episode": 9,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 9,
+          "until_ms": 432013
+        }
+      },
+      {
+        "trigger": 27,
+        "started_ms": 384646,
+        "elapsed_ms": 10554,
+        "route": 0,
+        "episode": 10,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 10,
+          "until_ms": 440013
+        }
+      },
+      {
+        "trigger": 32,
+        "started_ms": 462013,
+        "elapsed_ms": 11120,
+        "route": 0,
+        "episode": 11,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 11,
+          "until_ms": 522013
+        }
+      },
+      {
+        "trigger": 33,
+        "started_ms": 473133,
+        "elapsed_ms": 10603,
+        "route": 0,
+        "episode": 12,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 12,
+          "until_ms": 530013
+        }
+      },
+      {
+        "trigger": 38,
+        "started_ms": 552013,
+        "elapsed_ms": 14053,
+        "route": 0,
+        "episode": 13,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 13,
+          "until_ms": 612013
+        }
+      },
+      {
+        "trigger": 39,
+        "started_ms": 566066,
+        "elapsed_ms": 10311,
+        "route": 0,
+        "episode": 14,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 14,
+          "until_ms": 620012
+        }
+      },
+      {
+        "trigger": 44,
+        "started_ms": 642012,
+        "elapsed_ms": 10744,
+        "route": 0,
+        "episode": 15,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 15,
+          "until_ms": 702012
+        }
+      },
+      {
+        "trigger": 45,
+        "started_ms": 652756,
+        "elapsed_ms": 10257,
+        "route": 0,
+        "episode": 16,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 16,
+          "until_ms": 710012
+        }
+      },
+      {
+        "trigger": 50,
+        "started_ms": 732013,
+        "elapsed_ms": 11324,
+        "route": 0,
+        "episode": 17,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 17,
+          "until_ms": 792013
+        }
+      },
+      {
+        "trigger": 51,
+        "started_ms": 743337,
+        "elapsed_ms": 10762,
+        "route": 0,
+        "episode": 18,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 18,
+          "until_ms": 800012
+        }
+      },
+      {
+        "trigger": 56,
+        "started_ms": 822012,
+        "elapsed_ms": 10612,
+        "route": 0,
+        "episode": 19,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 19,
+          "until_ms": 882012
+        }
+      },
+      {
+        "trigger": 57,
+        "started_ms": 832624,
+        "elapsed_ms": 10730,
+        "route": 0,
+        "episode": 20,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 20,
+          "until_ms": 890013
+        }
+      },
+      {
+        "trigger": 62,
+        "started_ms": 912012,
+        "elapsed_ms": 10494,
+        "route": 0,
+        "episode": 21,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 21,
+          "until_ms": 972012
+        }
+      },
+      {
+        "trigger": 63,
+        "started_ms": 922506,
+        "elapsed_ms": 15485,
+        "route": 0,
+        "episode": 22,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "policy_denied"
+        }
+      },
+      {
+        "trigger": 67,
+        "started_ms": 1002013,
+        "elapsed_ms": 11135,
+        "route": 0,
+        "episode": 23,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 23,
+          "until_ms": 1062013
+        }
+      },
+      {
+        "trigger": 68,
+        "started_ms": 1013148,
+        "elapsed_ms": 11010,
+        "route": 0,
+        "episode": 24,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 24,
+          "until_ms": 1070012
+        }
+      },
+      {
+        "trigger": 73,
+        "started_ms": 1092012,
+        "elapsed_ms": 11130,
+        "route": 0,
+        "episode": 25,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 25,
+          "until_ms": 1152012
+        }
+      },
+      {
+        "trigger": 74,
+        "started_ms": 1103142,
+        "elapsed_ms": 10279,
+        "route": 0,
+        "episode": 26,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 26,
+          "until_ms": 1160012
+        }
+      },
+      {
+        "trigger": 79,
+        "started_ms": 1182013,
+        "elapsed_ms": 10798,
+        "route": 0,
+        "episode": 27,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 27,
+          "until_ms": 1242013
+        }
+      },
+      {
+        "trigger": 80,
+        "started_ms": 1192811,
+        "elapsed_ms": 10333,
+        "route": 0,
+        "episode": 28,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 28,
+          "until_ms": 1250012
+        }
+      },
+      {
+        "trigger": 85,
+        "started_ms": 1272013,
+        "elapsed_ms": 10477,
+        "route": 0,
+        "episode": 29,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 29,
+          "until_ms": 1332013
+        }
+      },
+      {
+        "trigger": 86,
+        "started_ms": 1282490,
+        "elapsed_ms": 10766,
+        "route": 0,
+        "episode": 30,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 30,
+          "until_ms": 1340012
+        }
+      },
+      {
+        "trigger": 91,
+        "started_ms": 1362013,
+        "elapsed_ms": 10343,
+        "route": 0,
+        "episode": 31,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 31,
+          "until_ms": 1422013
+        }
+      },
+      {
+        "trigger": 92,
+        "started_ms": 1372356,
+        "elapsed_ms": 10698,
+        "route": 0,
+        "episode": 32,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 32,
+          "until_ms": 1430013
+        }
+      },
+      {
+        "trigger": 97,
+        "started_ms": 1452013,
+        "elapsed_ms": 10628,
+        "route": 0,
+        "episode": 33,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 33,
+          "until_ms": 1512013
+        }
+      },
+      {
+        "trigger": 98,
+        "started_ms": 1462641,
+        "elapsed_ms": 11179,
+        "route": 0,
+        "episode": 34,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 34,
+          "until_ms": 1520012
+        }
+      },
+      {
+        "trigger": 103,
+        "started_ms": 1542012,
+        "elapsed_ms": 11077,
+        "route": 0,
+        "episode": 35,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 35,
+          "until_ms": 1602012
+        }
+      },
+      {
+        "trigger": 104,
+        "started_ms": 1553089,
+        "elapsed_ms": 11446,
+        "route": 0,
+        "episode": 36,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 36,
+          "until_ms": 1610012
+        }
+      },
+      {
+        "trigger": 109,
+        "started_ms": 1632013,
+        "elapsed_ms": 10550,
+        "route": 0,
+        "episode": 37,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 37,
+          "until_ms": 1692013
+        }
+      },
+      {
+        "trigger": 110,
+        "started_ms": 1642563,
+        "elapsed_ms": 10449,
+        "route": 0,
+        "episode": 38,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 38,
+          "until_ms": 1700014
+        }
+      },
+      {
+        "trigger": 115,
+        "started_ms": 1722012,
+        "elapsed_ms": 13513,
+        "route": 0,
+        "episode": 39,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "policy_denied"
+        }
+      },
+      {
+        "trigger": 116,
+        "started_ms": 1735525,
+        "elapsed_ms": 11133,
+        "route": 0,
+        "episode": 40,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "result": "session_guarded",
+          "route": 0,
+          "episode": 40,
+          "until_ms": 1790013
+        }
+      }
+    ],
+    "failed": 0,
+    "running": false,
+    "trigger": 116,
+    "last_ms": 1746658,
+    "error": null,
+    "review": {
+      "basis": null,
+      "findings": [
+        {
+          "role": "integrity",
+          "model": "blackwall-local",
+          "question": "What authorization risk exists across the three distinct denied objects on route 0 within this single credential's episode?",
+          "risk": "elevated",
+          "summary": "Three distinct denied objects under one credential in ten seconds without intervening grant indicate potential unauthorized exploration despite low volume."
+        },
+        {
+          "role": "collateral",
+          "model": "blackwall-local",
+          "question": "Has this credential's legitimate use of asset_1 been harmed by the session guard blocking new object requests?",
+          "risk": "low",
+          "summary": "The guard briefly blocks only new objects on route 0 for this credential; prior targets remain accessible and the guard expires or resets on recovery."
+        }
+      ],
+      "action": "guard_session",
+      "summary": "Three distinct denied objects on route 0 under one credential with no intervening grant; session guard applied for 54488ms."
+    }
+  }
+}

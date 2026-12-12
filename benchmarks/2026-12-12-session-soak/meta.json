@@ -1,0 +1,9 @@
+{
+  "seconds": 1800,
+  "ticks_per_second": 100,
+  "expected_per_arm": 5360,
+  "model": "blackwall-local",
+  "binary_sha256": "a5b335eeab13a4f96b00b686d49d3734d82ea302da5b97a1c155cb35362ae52f",
+  "schedule_sha256": "4bbb8c20a24ea1ac6d0db7ac870fed339320c9b5ba90b6152b4bfaffa364bbe2",
+  "start_utc": "2026-12-12T08:27:28.174578+00:00"
+}
