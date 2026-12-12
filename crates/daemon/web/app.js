@@ -212,6 +212,9 @@ function showEvent(id) {
     if (record.outcome?.until_ms != null) {
       addDetail(list, "Expires at", "+" + uptime(record.outcome.until_ms));
     }
+    if (record.outcome?.revalidated_ms != null) {
+      addDetail(list, "Reflex evidence age", (record.at_ms - record.outcome.revalidated_ms) + " ms");
+    }
     body.append(list);
     const links = element("div", undefined, "links");
     for (const [label, related] of [["Trigger", record.caused_by], ["Previous on asset", record.previous_on_asset]]) {

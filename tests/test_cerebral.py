@@ -82,6 +82,52 @@ def verdict(_body, context):
 
 
 class Cerebral(unittest.TestCase):
+    def test_delayed_review_rechecks_pressure_after_rule_lease_expires(self):
+        for continuing in (False, True):
+            entered, release = threading.Event(), threading.Event()
+
+            def delayed(body, context):
+                if "reports" in context and context["incident"]["same_peer_samples_10s"] >= 2:
+                    entered.set()
+                    release.wait(6)
+                return verdict(body, context)
+
+            with self.subTest(continuing=continuing), models(delayed, 8000) as config:
+                config["allow_rate_limit"] = True
+                with service("enforce", agent=True, cerebral=config) as (port, sock, _):
+                    with contextlib.closing(http.client.HTTPConnection("127.0.0.1", port, timeout=2)) as app:
+                        for cycle in range(3):
+                            if cycle:
+                                time.sleep(1.1)
+                            self.assertEqual([request(app)[0] for _ in range(3)], [200, 200, 429])
+                            if cycle == 0:
+                                wait_for(sock, done)
+                            elif cycle == 1:
+                                self.assertTrue(entered.wait(2))
+                        time.sleep(2.2)  # expire the deterministic lease and old evidence
+                        self.assertEqual(request(app)[0], 200)
+                        if continuing:
+                            self.assertEqual([request(app)[0] for _ in range(2)], [200, 429])
+                        release.set()
+                        data = wait_for(sock, lambda s: s["started"] == 2 and done(s))
+                        events = data["event_graph"]
+                        rec = next(e for e in reversed(events)
+                                   if e.get("recommendation", {}).get("reason") == "model_review")
+                        execution = next(e for e in events if e.get("caused_by") == rec["id"])
+                        trigger = next(e for e in events if e["id"] == rec["caused_by"])
+                        self.assertGreater(execution["at_ms"] - trigger["at_ms"], 2000)
+                        outcome = execution["outcome"]
+                        if continuing:
+                            self.assertEqual(outcome["result"], "applied")
+                            self.assertLessEqual(execution["at_ms"] - outcome["revalidated_ms"], 2000)
+                        else:
+                            self.assertEqual(outcome["result"], "stale_evidence")
+                        time.sleep(.55)
+                        first, second = request(app), request(app)
+                        self.assertEqual([first[0], second[0]], [200, 429 if continuing else 200])
+                        if continuing and data.get("soak_attribution"):
+                            self.assertEqual(second[1]["X-BW-Soak"], "extra-reject")
+
     def test_model_lease_requires_explicit_permission_and_repeated_peer(self):
         for allowed in (False, True):
             with self.subTest(allowed=allowed), models(verdict) as config:

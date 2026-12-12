@@ -158,7 +158,7 @@ impl Controller {
         let action = review.action;
         status.review = Some(review);
         // No new target or timestamp can come from model output. Evicted evidence
-        // cannot be used for a proposal. Reflex also enforces its original age limit.
+        // cannot be used for a proposal. Reflex checks current pressure at commit.
         if !graph.events().rev().any(|e| e.id == finished.trigger) {
             return None;
         }

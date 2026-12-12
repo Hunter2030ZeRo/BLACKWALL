@@ -49,6 +49,8 @@ class Samples:
         self.blocked = 0
         self.errors = 0
         self.skipped = 0
+        self.extra_reject = 0
+        self.extra_allow = 0
 
     def summarize(self):
         return {
@@ -56,6 +58,8 @@ class Samples:
             "http_429": self.blocked,
             "errors": self.errors,
             "skipped": self.skipped,
+            "model_extra_reject": self.extra_reject,
+            "model_extra_allow": self.extra_allow,
             "p99_us": percentile(self.latency, .99),
             "scheduled_p99_us": percentile(self.scheduled_latency, .99),
         }
@@ -70,6 +74,8 @@ def aggregate(samples, groups):
             result.blocked += sample.blocked
             result.errors += sample.errors
             result.skipped += sample.skipped
+            result.extra_reject += sample.extra_reject
+            result.extra_allow += sample.extra_allow
     return result.summarize()
 
 
@@ -156,8 +162,12 @@ async def workload(port, stream, offset, start, seconds, samples):
                     status = int(head.split(b" ", 2)[1])
                     if status == 429:
                         sample.blocked += 1
+                        if b"x-bw-soak: extra-reject" in head:
+                            sample.extra_reject += 1
                     elif status != 200 or body != b"OK":
                         raise ValueError("unexpected HTTP response")
+                    elif b"x-bw-soak: extra-allow" in head:
+                        sample.extra_allow += 1
                     sample.latency.append(round((end - sent) * 1e6))
                     sample.scheduled_latency.append(round((end - due) * 1e6))
             except (OSError, asyncio.IncompleteReadError, ValueError):
@@ -250,6 +260,10 @@ class Arm:
                 review = self.model_events.get(event["caused_by"])
                 if review is not None:
                     review["execution"] = event["outcome"]["result"]
+                    if "revalidated_ms" in event["outcome"]:
+                        review["pressure_age_ms"] = event["at_ms"] - event["outcome"]["revalidated_ms"]
+                        review["lease_start_ms"] = event["at_ms"]
+                        review["lease_end_ms"] = event["outcome"]["until_ms"]
             if event["type"] == "recommendation":
                 self.audit["proposed_" + event["decision"]] += 1
                 rec = event["recommendation"]
@@ -259,6 +273,7 @@ class Arm:
                     trigger = by_id.get(event["caused_by"])
                     review = {
                         "event": event["id"], "trigger": event["caused_by"],
+                        "peer": rec["peer"],
                         "elapsed_ms": event["at_ms"] - trigger["at_ms"] if trigger else None,
                         "action": rec["action"], "decision": event["decision"],
                     }
@@ -303,7 +318,8 @@ class Arm:
                            for i in range(self.minutes)],
         }
         if self.name == "cerebral":
-            result.update(model_config=self.model, model_status=data["cerebral"], reviews=self.reviews)
+            result.update(model_config=self.model, model_status=data["cerebral"], reviews=self.reviews,
+                          soak_attribution=data.get("soak_attribution", False))
         return result
 
 

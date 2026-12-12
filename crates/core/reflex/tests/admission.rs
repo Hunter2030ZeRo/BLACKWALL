@@ -27,6 +27,114 @@ fn rules(mode: Mode, agent_limit: Option<AgentLimit>) -> Rules {
     }
 }
 
+fn enforcing() -> Reflex {
+    Reflex::new(
+        Policy::compile(rules(Mode::Enforce, Some(LIMIT)), false).unwrap(),
+        1,
+    )
+    .unwrap()
+}
+
+fn burst(reflex: &mut Reflex, peer: IpAddr, at: u64) {
+    for _ in 0..2 {
+        assert!(!reflex.admit(peer, at).rejected);
+    }
+    assert!(reflex.admit(peer, at).rejected);
+}
+
+#[test]
+fn delayed_model_needs_new_repeated_pressure_for_that_same_peer() {
+    let mut reflex = enforcing();
+    burst(&mut reflex, PEER, 0);
+    burst(&mut reflex, PEER, 1000);
+    let other = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2));
+    burst(&mut reflex, other, 20_000);
+    burst(&mut reflex, other, 21_000);
+    assert!(!reflex.admit(PEER, 21_000).rejected);
+    assert_eq!(
+        reflex.revalidate_and_tighten(PEER, 1000, 21_000),
+        LeaseResult::StaleEvidence
+    );
+    burst(&mut reflex, PEER, 22_000);
+    assert_eq!(
+        reflex.revalidate_and_tighten(PEER, 1000, 22_000),
+        LeaseResult::StaleEvidence
+    );
+    burst(&mut reflex, PEER, 23_000);
+    assert_eq!(
+        reflex.tighten(PEER, 1000, 23_010),
+        LeaseResult::StaleEvidence
+    );
+    assert_eq!(
+        reflex.revalidate_and_tighten(PEER, 1000, 23_010),
+        LeaseResult::Revalidated {
+            until_ms: 25_010,
+            observed_ms: 23_000
+        }
+    );
+    assert_eq!(
+        reflex.revalidate_and_tighten(PEER, 1000, 23_011),
+        LeaseResult::AlreadyActive
+    );
+    assert!(!reflex.admit(PEER, 23_500).rejected);
+    let blocked = reflex.admit(PEER, 23_500);
+    assert!(blocked.rejected);
+    assert_eq!(blocked.model_baseline_rejected, Some(false));
+    assert_eq!(
+        reflex.admit(PEER, 23_500).model_baseline_rejected,
+        Some(true)
+    );
+}
+
+#[test]
+fn lease_only_rejections_do_not_refresh_pressure() {
+    let mut reflex = enforcing();
+    burst(&mut reflex, PEER, 0);
+    burst(&mut reflex, PEER, 1000);
+    assert!(matches!(
+        reflex.tighten(PEER, 1000, 1000),
+        LeaseResult::Applied { .. }
+    ));
+    assert!(!reflex.admit(PEER, 2000).rejected);
+    assert!(reflex.admit(PEER, 2000).rejected);
+    assert!(reflex.admit(PEER, 2750).rejected);
+    assert_eq!(
+        reflex.revalidate_and_tighten(PEER, 1000, 3001),
+        LeaseResult::StaleEvidence
+    );
+}
+
+#[test]
+fn cannot_rebind_delayed_review_to_recycled_peer_or_future_signal() {
+    let mut reflex = enforcing();
+    burst(&mut reflex, PEER, 0);
+    for i in 2..=5 {
+        reflex.admit(IpAddr::V4(Ipv4Addr::new(127, 0, 0, i)), 60_001);
+    }
+    assert_eq!(
+        reflex.revalidate_and_tighten(PEER, 0, 60_001),
+        LeaseResult::UntrackedPeer
+    );
+    burst(&mut reflex, PEER, 121_000);
+    burst(&mut reflex, PEER, 122_000);
+    assert_eq!(
+        reflex.revalidate_and_tighten(PEER, 0, 122_000),
+        LeaseResult::UntrackedPeer
+    );
+    assert_eq!(
+        reflex.revalidate_and_tighten(PEER, 122_001, 122_000),
+        LeaseResult::StaleEvidence
+    );
+    assert_eq!(
+        reflex.revalidate_and_tighten(PEER, 121_000, 124_001),
+        LeaseResult::StaleEvidence
+    );
+    assert!(matches!(
+        reflex.revalidate_and_tighten(PEER, 121_000, 124_000),
+        LeaseResult::Revalidated { .. }
+    ));
+}
+
 #[test]
 fn observes_or_rejects_the_same_pressure_and_refills_tokens() {
     for mode in [Mode::Observe, Mode::Enforce] {

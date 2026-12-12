@@ -80,8 +80,15 @@ impl Proxy {
         if uri.scheme().is_some() || uri.authority().is_some() || !uri.path().starts_with('/') {
             return reply(StatusCode::BAD_REQUEST, "An origin-form path is required\n");
         }
-        if self.engine.reject(peer) {
+        let admission = self.engine.admit(peer);
+        if admission.rejected {
             let mut response = reply(StatusCode::TOO_MANY_REQUESTS, "Request rate exceeded\n");
+            #[cfg(feature = "soak-attribution")]
+            if peer.is_loopback() && admission.model_baseline_rejected == Some(false) {
+                response
+                    .headers_mut()
+                    .insert("x-bw-soak", HeaderValue::from_static("extra-reject"));
+            }
             response
                 .headers_mut()
                 .insert(RETRY_AFTER, HeaderValue::from_static("1"));
@@ -133,6 +140,15 @@ impl Proxy {
                 self.engine.upstream(status);
                 let (mut parts, body) = response.into_parts();
                 strip_hop_headers(&mut parts.headers);
+                #[cfg(feature = "soak-attribution")]
+                if peer.is_loopback() {
+                    parts.headers.remove("x-bw-soak");
+                    if admission.model_baseline_rejected == Some(true) {
+                        parts
+                            .headers
+                            .insert("x-bw-soak", HeaderValue::from_static("extra-allow"));
+                    }
+                }
                 Response::from_parts(parts, DataBody(body).boxed_unsync())
             }
             Ok(_) => {

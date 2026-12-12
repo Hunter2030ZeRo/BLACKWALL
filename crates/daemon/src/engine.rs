@@ -7,10 +7,10 @@ use std::time::Instant;
 
 use crate::model;
 use blackwall_event::{AssetId, IntegritySource, Signal, SignalKind, SystemIntegrity};
-use blackwall_graph::{EventId, EventKind, Execution, StateGraph};
+use blackwall_graph::{EventId, EventKind, Execution, Rationale, StateGraph};
 use blackwall_policy::{Action, Decision, Policy, Rules};
 use blackwall_reflex::Agent;
-use blackwall_reflex::{LeaseResult, Reflex};
+use blackwall_reflex::{Admission, LeaseResult, Reflex};
 use serde::Serialize;
 use tokio::sync::{mpsc, oneshot};
 
@@ -105,7 +105,7 @@ impl Engine {
         self.epoch.elapsed().as_millis() as u64
     }
 
-    pub fn reject(&self, peer: IpAddr) -> bool {
+    pub fn admit(&self, peer: IpAddr) -> Admission {
         let now = self.now();
         let admission = self
             .fast
@@ -125,7 +125,7 @@ impl Engine {
                 kind: SignalKind::Pressure(pressure),
             }));
         }
-        admission.rejected
+        admission
     }
 
     pub fn upstream(&self, status: SystemIntegrity) {
@@ -147,31 +147,48 @@ impl Engine {
     }
 
     pub fn execute(&self, proposal: Proposal) {
-        let at_ms = self.now();
-        let outcome = {
-            let mut fast = self.fast.lock().expect("fast path lock");
-            if proposal.asset != self.asset {
-                Execution::PolicyDenied
-            } else if fast.upstream.impaired() {
-                Execution::ImpairedUpstream
-            } else {
-                match fast
-                    .reflex
-                    .tighten(proposal.peer, proposal.evidence_ms, at_ms)
-                {
-                    LeaseResult::Applied { until_ms } => Execution::Applied { until_ms },
-                    LeaseResult::PolicyDenied => Execution::PolicyDenied,
-                    LeaseResult::StaleEvidence => Execution::StaleEvidence,
-                    LeaseResult::UntrackedPeer => Execution::UntrackedPeer,
-                    LeaseResult::AlreadyActive => Execution::AlreadyActive,
-                }
-            }
-        };
+        let (at_ms, outcome) = self.apply(proposal, false);
         self.emit(Message::Executed {
             proposal,
             at_ms,
             outcome,
         });
+    }
+
+    fn apply(&self, proposal: Proposal, model: bool) -> (u64, Execution) {
+        let mut fast = self.fast.lock().expect("fast path lock");
+        let at_ms = self.now();
+        if proposal.asset != self.asset {
+            return (at_ms, Execution::PolicyDenied);
+        }
+        if fast.upstream.impaired() || (model && fast.upstream != SystemIntegrity::Nominal) {
+            return (at_ms, Execution::ImpairedUpstream);
+        }
+        let result = if model {
+            fast.reflex
+                .revalidate_and_tighten(proposal.peer, proposal.evidence_ms, at_ms)
+        } else {
+            fast.reflex
+                .tighten(proposal.peer, proposal.evidence_ms, at_ms)
+        };
+        let outcome = match result {
+            LeaseResult::Applied { until_ms } => Execution::Applied {
+                until_ms,
+                revalidated_ms: None,
+            },
+            LeaseResult::Revalidated {
+                until_ms,
+                observed_ms,
+            } => Execution::Applied {
+                until_ms,
+                revalidated_ms: Some(observed_ms),
+            },
+            LeaseResult::PolicyDenied => Execution::PolicyDenied,
+            LeaseResult::StaleEvidence => Execution::StaleEvidence,
+            LeaseResult::UntrackedPeer => Execution::UntrackedPeer,
+            LeaseResult::AlreadyActive => Execution::AlreadyActive,
+        };
+        (at_ms, outcome)
     }
 
     fn emit(&self, message: Message) -> bool {
@@ -279,6 +296,8 @@ pub(crate) fn spawn(
                     Message::Snapshot(reply) => {
                         #[derive(Serialize)]
                         struct Status<'a> {
+                            #[cfg(feature = "soak-attribution")]
+                            soak_attribution: bool,
                             protected_asset: AssetId,
                             policy: Rules,
                             metrics: Metrics,
@@ -290,6 +309,8 @@ pub(crate) fn spawn(
                         }
                         if !reply.is_closed() {
                             let status = Status {
+                                #[cfg(feature = "soak-attribution")]
+                                soak_attribution: true,
                                 protected_asset: engine.asset,
                                 policy: engine.policy.rules(),
                                 metrics: engine.metrics(),
@@ -369,7 +390,17 @@ fn propose(
             evidence_ms: signal.at_ms,
             event,
         };
-        if proposals.try_send(proposal).is_err() {
+        if matches!(recommendation.rationale, Rationale::ModelReview) {
+            // Resolve now on the graph owner: no graph update or configuration
+            // swap can slip between the dependency check and the local commit.
+            let (at_ms, outcome) = engine.apply(proposal, true);
+            graph.append(
+                signal.asset,
+                at_ms,
+                Some(event),
+                EventKind::Execution { outcome },
+            );
+        } else if proposals.try_send(proposal).is_err() {
             graph.append(
                 signal.asset,
                 engine.now(),
@@ -455,12 +486,12 @@ mod tests {
         .unwrap();
 
         let peer = |number| IpAddr::V4(Ipv4Addr::new(192, 0, 2, number));
-        assert!(!engine.reject(peer(1)));
-        assert!(engine.reject(peer(1)));
+        assert!(!engine.admit(peer(1)).rejected);
+        assert!(engine.admit(peer(1)).rejected);
         entered_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         engine.upstream(SystemIntegrity::Nominal);
-        assert!(!engine.reject(peer(2)));
-        assert!(engine.reject(peer(2)));
+        assert!(!engine.admit(peer(2)).rejected);
+        assert!(engine.admit(peer(2)).rejected);
         assert_eq!(engine.metrics().dropped_messages, 1);
         drop(resume_tx);
         drop(engine);

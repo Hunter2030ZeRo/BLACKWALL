@@ -106,7 +106,11 @@ pub enum EventKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case", tag = "result")]
 pub enum Execution {
-    Applied { until_ms: u64 },
+    Applied {
+        until_ms: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        revalidated_ms: Option<u64>,
+    },
     PolicyDenied,
     StaleEvidence,
     UntrackedPeer,

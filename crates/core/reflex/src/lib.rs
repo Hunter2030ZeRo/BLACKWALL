@@ -4,7 +4,7 @@ mod agent;
 mod parallel;
 
 pub use agent::{Agent, CorrelationAgent};
-use blackwall_graph::{EventKind, Rationale, Recommendation, StateGraph};
+use blackwall_graph::{EventKind, PRESSURE_MS, Rationale, Recommendation, StateGraph};
 pub use parallel::{AgentFinding, AgentRole, AgentStatus, ParallelAgent};
 
 use std::hash::{BuildHasher, RandomState};
@@ -22,12 +22,15 @@ const MAX_PROPOSAL_AGE_MS: u64 = 2_000;
 pub struct Admission {
     pub rejected: bool,
     pub signal: Option<Pressure>,
+    /// During a model lease, the baseline-only result for the same request.
+    pub model_baseline_rejected: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LeaseResult {
     Applied { until_ms: u64 },
+    Revalidated { until_ms: u64, observed_ms: u64 },
     PolicyDenied,
     StaleEvidence,
     UntrackedPeer,
@@ -83,11 +86,29 @@ impl Reflex {
     }
 
     pub fn tighten(&mut self, addr: IpAddr, evidence_ms: u64, now_ms: u64) -> LeaseResult {
+        self.apply(addr, Evidence::Rule(evidence_ms), now_ms)
+    }
+
+    /// Verify the original peer against locally recorded pressure under the
+    /// same exclusive borrow as lease installation. The model supplies no time.
+    pub fn revalidate_and_tighten(
+        &mut self,
+        addr: IpAddr,
+        trigger_ms: u64,
+        now_ms: u64,
+    ) -> LeaseResult {
+        self.apply(addr, Evidence::Model(trigger_ms), now_ms)
+    }
+
+    fn apply(&mut self, addr: IpAddr, evidence: Evidence, now_ms: u64) -> LeaseResult {
         let addr = addr.to_canonical();
         if self.policy.decide(Action::RateLimit, true) != Decision::Allow {
             return LeaseResult::PolicyDenied;
         }
-        if evidence_ms > now_ms || now_ms - evidence_ms > MAX_PROPOSAL_AGE_MS {
+        let (Evidence::Rule(trigger) | Evidence::Model(trigger)) = evidence;
+        if trigger > now_ms
+            || matches!(evidence, Evidence::Rule(_)) && now_ms - trigger > MAX_PROPOSAL_AGE_MS
+        {
             return LeaseResult::StaleEvidence;
         }
         let set = self.hash.hash_one(addr) as usize & (self.sets.len() - 1);
@@ -98,7 +119,7 @@ impl Reflex {
         else {
             return LeaseResult::UntrackedPeer;
         };
-        if peer.bucket.updated_ms < evidence_ms {
+        if peer.created_ms > trigger || peer.bucket.updated_ms < trigger {
             return LeaseResult::UntrackedPeer;
         }
         if peer.lease.is_some_and(|lease| lease.until_ms > now_ms) {
@@ -108,18 +129,47 @@ impl Reflex {
             return LeaseResult::PolicyDenied;
         };
         let until_ms = now_ms.saturating_add(limit.duration_ms);
+        let result = match evidence {
+            Evidence::Rule(_) => LeaseResult::Applied { until_ms },
+            Evidence::Model(_) => {
+                let [Some(previous), Some(observed_ms)] = peer.excess else {
+                    return LeaseResult::StaleEvidence;
+                };
+                if observed_ms < trigger
+                    || observed_ms > now_ms
+                    || now_ms - observed_ms > MAX_PROPOSAL_AGE_MS
+                    || now_ms - previous > PRESSURE_MS
+                {
+                    return LeaseResult::StaleEvidence;
+                }
+                LeaseResult::Revalidated {
+                    until_ms,
+                    observed_ms,
+                }
+            }
+        };
         peer.lease = Some(Lease {
             until_ms,
             budget: limit.budget,
             bucket: Bucket::new(limit.budget, now_ms),
+            baseline: peer.bucket,
+            model: matches!(evidence, Evidence::Model(_)),
         });
-        LeaseResult::Applied { until_ms }
+        result
     }
+}
+
+#[derive(Clone, Copy)]
+enum Evidence {
+    Rule(u64),
+    Model(u64),
 }
 
 #[derive(Clone, Copy)]
 struct Peer {
     addr: Option<IpAddr>,
+    created_ms: u64,
+    excess: [Option<u64>; 2],
     bucket: Bucket,
     sample_after_ms: u64,
     lease: Option<Lease>,
@@ -129,6 +179,8 @@ impl Peer {
     fn new(addr: Option<IpAddr>, budget: Budget, now_ms: u64) -> Self {
         Self {
             addr,
+            created_ms: now_ms,
+            excess: [None; 2],
             bucket: Bucket::new(budget, now_ms),
             sample_after_ms: now_ms,
             lease: None,
@@ -137,7 +189,23 @@ impl Peer {
 
     fn admit(&mut self, baseline: Budget, enforce: bool, now_ms: u64) -> Admission {
         let baseline_ok = self.bucket.available(baseline, now_ms);
-        let active = self.lease.as_mut().filter(|lease| lease.until_ms > now_ms);
+        let mut active = self.lease.as_mut().filter(|lease| lease.until_ms > now_ms);
+        // The live bucket spends only on admission. Replay the original budget
+        // through a lease so its own rejections cannot create fresh evidence.
+        let mut model_baseline_rejected = None;
+        let excess = if let Some(lease) = active.as_deref_mut() {
+            let available = lease.baseline.available(baseline, now_ms);
+            if available {
+                lease.baseline.spend();
+            }
+            model_baseline_rejected = lease.model.then_some(!available);
+            !available
+        } else {
+            !baseline_ok
+        };
+        if excess && self.excess[1].is_none_or(|last| now_ms.saturating_sub(last) >= SAMPLE_MS) {
+            self.excess = [self.excess[1], Some(now_ms)];
+        }
         let lease_ok = match active {
             Some(lease) => {
                 if baseline_ok && lease.bucket.available(lease.budget, now_ms) {
@@ -151,7 +219,10 @@ impl Peer {
         };
         if baseline_ok && lease_ok {
             self.bucket.spend();
-            return Admission::default();
+            return Admission {
+                model_baseline_rejected,
+                ..Admission::default()
+            };
         }
 
         let rejected = enforce;
@@ -162,7 +233,11 @@ impl Peer {
                 rejected,
             }
         });
-        Admission { rejected, signal }
+        Admission {
+            rejected,
+            signal,
+            model_baseline_rejected,
+        }
     }
 }
 
@@ -171,6 +246,8 @@ struct Lease {
     until_ms: u64,
     budget: Budget,
     bucket: Bucket,
+    baseline: Bucket,
+    model: bool,
 }
 
 #[derive(Clone, Copy)]

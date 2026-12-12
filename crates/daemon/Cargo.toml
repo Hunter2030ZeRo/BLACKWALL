@@ -3,6 +3,9 @@ name = "blackwall-daemon"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+soak-attribution = []
+
 [dependencies]
 blackwall-event = { path = "../core/event" }
 blackwall-policy = { path = "../core/policy" }
