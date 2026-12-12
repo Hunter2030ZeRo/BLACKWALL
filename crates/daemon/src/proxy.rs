@@ -298,6 +298,7 @@ impl Proxy {
             .filter(|v| !v.is_empty() && auth.next().is_none())
             .map(|v| self.hash.hash_one(v.as_bytes()));
         let mut requested = None;
+        let mut receipt = None;
         let body = if let Some((r, rules)) = semantic
             && rules.enabled(false)
         {
@@ -309,11 +310,15 @@ impl Proxy {
                 Err(response) => return response,
             };
             requested = parsed.target;
-            if let (Some(session), Some(target)) = (session, requested)
-                && self.engine.reject_object(r, session, target)
-            {
-                self.engine.rejected();
-                return reply(StatusCode::FORBIDDEN, "Access suspended for this session\n");
+            if let (Some(session), Some(target)) = (session, requested) {
+                use blackwall_reflex::sequence::Admission;
+                match self.engine.admit_object(r, session, target) {
+                    Admission::Forward(episode) => receipt = episode,
+                    Admission::Reject(_) => {
+                        self.engine.rejected();
+                        return reply(StatusCode::FORBIDDEN, "Access suspended for this session\n");
+                    }
+                }
             }
             body
         } else {
@@ -402,7 +407,7 @@ impl Proxy {
                         && let (Some(session), Some(target), Some(granted)) =
                             (session, parsed.target, parsed.granted)
                     {
-                        self.engine.decision(r, session, target, granted);
+                        self.engine.decision(r, session, target, granted, receipt);
                     }
                     body
                 } else {

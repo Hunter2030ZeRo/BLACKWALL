@@ -142,10 +142,27 @@ impl Engine {
         self.rejected.fetch_add(1, Relaxed);
     }
 
-    pub fn decision(&self, route: u8, session: u64, object: sequence::Object, granted: bool) {
+    pub fn decision(
+        &self,
+        route: u8,
+        session: u64,
+        object: sequence::Object,
+        granted: bool,
+        receipt: Option<Sequence>,
+    ) {
         let mut fast = self.fast.lock().expect("fast path lock");
         let now = self.now();
-        if let Some(s) = fast.sequences[route as usize].observe(
+        let tracker = &mut fast.sequences[route as usize];
+        if let Some(s) = receipt {
+            tracker.feedback(
+                session,
+                s,
+                now,
+                Some((object, granted)),
+                blackwall_cerebral::should_narrow,
+            );
+        }
+        if let Some(s) = tracker.observe(
             route,
             session,
             object,
@@ -161,9 +178,32 @@ impl Engine {
         }
     }
 
-    pub fn reject_object(&self, route: u8, session: u64, object: sequence::Object) -> bool {
+    pub fn admit_object(
+        &self,
+        route: u8,
+        session: u64,
+        object: sequence::Object,
+    ) -> sequence::Admission {
         let mut fast = self.fast.lock().expect("fast path lock");
-        fast.sequences[route as usize].reject(session, object, self.now())
+        let now = self.now();
+        let tracker = &mut fast.sequences[route as usize];
+        let admission = tracker.admit(session, object, now);
+        if let sequence::Admission::Reject(s) = admission {
+            tracker.feedback(session, s, now, None, blackwall_cerebral::should_narrow);
+        }
+        admission
+    }
+
+    pub fn session_effect(&self, s: Sequence) -> Option<blackwall_event::SessionEffect> {
+        let fast = self.fast.lock().expect("fast path lock");
+        Some(fast.sequences[s.route as usize].impact(s.episode)?.effect)
+    }
+
+    pub fn session_context(&self, s: Sequence, incident: &mut blackwall_cerebral::Incident) {
+        let fast = self.fast.lock().expect("fast path lock");
+        let tracker = &fast.sequences[s.route as usize];
+        incident.session_effect = tracker.impact(s.episode).map(|a| a.effect);
+        incident.previous_session_effect = tracker.previous_effect(s.episode);
     }
 
     pub fn begin_session_review(&self, s: Sequence) -> bool {
@@ -174,7 +214,8 @@ impl Engine {
 
     pub fn finish_session_review(&self, kind: SignalKind) {
         if let SignalKind::Sequence(s) = kind {
-            self.fast.lock().expect("fast path lock").sequences[s.route as usize].finish_review(s);
+            self.fast.lock().expect("fast path lock").sequences[s.route as usize]
+                .finish_review(s, self.now());
         }
     }
 
@@ -325,7 +366,7 @@ impl Engine {
         fast.upstream = status;
         if status.impaired() {
             for tracker in &mut fast.sequences {
-                tracker.revoke();
+                tracker.revoke(self.now());
             }
             for route in &mut fast.security {
                 route.revoke_extension();
@@ -368,7 +409,7 @@ impl Engine {
     fn revoke_guards(&self) {
         let mut fast = self.fast.lock().expect("fast path lock");
         for tracker in &mut fast.sequences {
-            tracker.revoke();
+            tracker.revoke(self.now());
         }
         for route in &mut fast.security {
             route.revoke_extension();
@@ -605,6 +646,10 @@ pub(crate) fn spawn(
                             graph: blackwall_graph::Snapshot<'a>,
                         }
                         if !reply.is_closed() {
+                            if let Some(controller) = &mut cerebral {
+                                let fast = engine.fast.lock().expect("fast path lock");
+                                controller.refresh_impacts(&fast.sequences);
+                            }
                             let status = Status {
                                 #[cfg(feature = "soak-attribution")]
                                 soak_attribution: true,

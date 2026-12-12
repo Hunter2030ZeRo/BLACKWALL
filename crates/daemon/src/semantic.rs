@@ -85,6 +85,7 @@ impl Rules {
         let target = match doc.get(&d.object_key) {
             Some(Value::String(s)) if (1..=256).contains(&s.len()) => Object {
                 id: hash.hash_one((0_u8, s)),
+                family: family(hash, s),
                 shape: if s.bytes().all(|b| b.is_ascii_digit()) {
                     Shape::Digits
                 } else if s.chars().all(char::is_alphabetic) {
@@ -100,6 +101,7 @@ impl Rules {
             Some(Value::Number(n)) if n.is_i64() || n.is_u64() => Object {
                 id: hash.hash_one((1_u8, n)),
                 shape: Shape::Integer,
+                family: None,
             },
             _ => return Err(Violation::InvalidDocument),
         };
@@ -120,6 +122,16 @@ impl Rules {
             granted,
         })
     }
+}
+
+// A delimited numeric component can distinguish structured namespaces. Never
+// infer permissions, keep the prefix, or treat arbitrary digit strings as a family.
+fn family(hash: &RandomState, value: &str) -> Option<u64> {
+    let prefix = value.trim_end_matches(|ch: char| ch.is_ascii_digit());
+    (prefix.len() < value.len()
+        && prefix.ends_with(['-', '_', '/', ':', '.'])
+        && prefix.chars().any(char::is_alphabetic))
+    .then(|| hash.hash_one((2_u8, prefix)))
 }
 
 #[derive(Default)]

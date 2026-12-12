@@ -1,12 +1,15 @@
 //! Per-route correlation of application decisions, independent of HTTP rate and IP.
-use blackwall_event::Sequence;
+mod grants;
+
+use blackwall_event::{Sequence, SessionEffect};
 use serde::Serialize;
 
 const WINDOW: u64 = 300_000;
 const INITIAL: u64 = 5_000;
 const LIFETIME: u64 = 60_000;
+const LOG_SIZE: usize = 128;
 
-/// Never store raw IDs. Shape is a weak hint for one bounded recheck, not authorization.
+/// Never store raw IDs. Shape and family are hints for upstream rechecks only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {
     Integer,
@@ -20,34 +23,62 @@ pub enum Shape {
 pub struct Object {
     pub id: u64,
     pub shape: Shape,
+    pub family: Option<u64>,
 }
 
 #[derive(Clone, Copy)]
-struct Grant {
-    session: u64,
-    target: u64,
+struct Denial {
+    object: Object,
     at: u64,
+    grants_since: u32,
+    separate: bool,
 }
 
 #[derive(Clone, Copy, Default)]
 struct History {
     session: u64,
-    first: u64,
-    targets: [u64; 3],
-    count: usize,
+    denied: [Option<Denial>; 3],
     incident: Option<Sequence>,
-    common_shape: Option<Shape>,
+    observed: Option<Sequence>,
     rechecked: bool,
     reviewing: bool,
     until: u64,
+    scope: bool,
+    pending: Option<u64>,
+    next_check: u64,
+    conflicting: bool,
 }
 
 impl History {
-    fn live(&self, now: u64) -> bool {
-        self.incident
-            .map_or(now.saturating_sub(self.first) <= WINDOW, |s| {
-                now < s.expires_ms
-            })
+    fn active(&self, now: u64) -> bool {
+        self.incident.is_some_and(|s| now < s.expires_ms) && (self.reviewing || now < self.until)
+    }
+
+    // A partial sequence rolls forward by object. Once opened, freeze its
+    // three witnesses until an exact recovery or the fixed episode deadline.
+    fn retain(&mut self, now: u64) -> bool {
+        if let Some(s) = self.incident {
+            return now < s.expires_ms;
+        }
+        for slot in &mut self.denied {
+            if slot.is_some_and(|d| now.saturating_sub(d.at) > WINDOW) {
+                *slot = None;
+            }
+        }
+        self.denied.iter().any(Option::is_some)
+    }
+
+    fn other_family(&self, object: Object) -> bool {
+        self.incident.is_some_and(|s| s.common_family)
+            && object.family.is_some()
+            && self.denied[0].is_some_and(|d| d.object.family != object.family)
+    }
+
+    fn has(&self, object: Object) -> bool {
+        self.denied
+            .iter()
+            .flatten()
+            .any(|d| d.object.id == object.id)
     }
 }
 
@@ -55,25 +86,82 @@ impl History {
 pub struct Stats {
     pub denied_decisions: u64,
     pub episodes: u64,
+    pub mixed_episodes: u64,
+    pub scoped_episodes: u64,
     pub recovered: u64,
     pub untracked: u64,
     pub initial_rejected: u64,
     pub review_rejected: u64,
     pub prior_grant_rechecks: u64,
     pub distinct_shape_rechecks: u64,
+    pub scope_rechecks: u64,
+    pub scope_granted: u64,
+    pub scope_denied: u64,
+    pub scope_revoked: u64,
+    pub effect_reviews: u64,
+    pub narrowed: u64,
     pub extensions: u64,
     pub policy_rejected: u64,
 }
 
+/// Bounded audit data, never a source of authority. The planned end is clipped
+/// on recovery, review failure or revocation, including when the route goes idle.
+#[derive(Clone, Copy, Serialize)]
+pub struct Impact {
+    pub episode: u64,
+    pub opened_ms: u64,
+    pub review_ms: Option<u64>,
+    pub installed_ms: Option<u64>,
+    pub narrowed_ms: Option<u64>,
+    pub scope_revoked_ms: Option<u64>,
+    pub until_ms: u64,
+    pub initial_rejected: u32,
+    pub review_rejected: u32,
+    pub policy_rejected: u32,
+    pub scoped: bool,
+    pub effect: SessionEffect,
+}
+
 #[derive(Default)]
 pub struct Tracker {
-    // Direct mapped, one most recent confirmed object per occupied slot.
-    grants: Vec<Option<Grant>>,
+    grants: grants::Grants,
     sets: Vec<[Option<History>; 4]>,
+    impacts: Vec<Impact>,
     pub stats: Stats,
 }
 
+// Only an actual admission under a live guard gets an episode receipt. A
+// response already in flight when protection starts cannot justify narrowing.
+pub enum Admission {
+    Forward(Option<Sequence>),
+    Reject(Sequence),
+}
+
+fn index(episode: u64) -> usize {
+    episode.wrapping_sub(1) as usize % LOG_SIZE
+}
+
+fn impact(log: &mut [Impact], s: Sequence) -> Option<&mut Impact> {
+    log.get_mut(index(s.episode))
+        .filter(|a| a.episode == s.episode)
+}
+
 impl Tracker {
+    pub fn impact(&self, episode: u64) -> Option<Impact> {
+        self.impacts
+            .get(index(episode))
+            .copied()
+            .filter(|a| a.episode == episode)
+    }
+
+    pub fn previous_effect(&self, episode: u64) -> Option<SessionEffect> {
+        self.impacts
+            .iter()
+            .filter(|a| a.episode < episode && a.installed_ms.is_some())
+            .max_by_key(|a| a.episode)
+            .map(|a| a.effect)
+    }
+
     pub fn observe(
         &mut self,
         route: u8,
@@ -83,22 +171,8 @@ impl Tracker {
         now: u64,
         enforce: bool,
     ) -> Option<Sequence> {
-        let target = object.id;
         if enforce {
-            if self.grants.is_empty() && granted {
-                self.grants.resize(256, None);
-            }
-            if let Some(slot) = self.grants.get_mut(session as usize % 256) {
-                if granted {
-                    *slot = Some(Grant {
-                        session,
-                        target,
-                        at: now,
-                    });
-                } else if slot.is_some_and(|g| g.session == session && g.target == target) {
-                    *slot = None;
-                }
-            }
+            self.grants.update(session, object.id, granted, now);
         }
         if self.sets.is_empty() {
             if granted {
@@ -108,134 +182,301 @@ impl Tracker {
         }
         let set = &mut self.sets[session as usize % 64];
         for slot in &mut *set {
-            if slot.is_some_and(|h| !h.live(now)) {
+            if slot.as_mut().is_some_and(|h| !h.retain(now)) {
                 *slot = None;
             }
         }
-        let index = set
+        let existing = set
             .iter()
-            .position(|slot| slot.is_some_and(|h| h.session == session));
+            .position(|slot| slot.as_ref().is_some_and(|h| h.session == session));
         if granted {
-            if let Some(i) = index
-                && set[i].is_some_and(|h| h.incident.is_none() || h.targets.contains(&target))
-            {
-                // Success on an unrelated object never clears a live incident.
-                set[i] = None;
-                self.stats.recovered += 1;
+            let i = existing?;
+            let h = set[i].as_mut()?;
+            if let Some(s) = h.incident {
+                if h.has(object) {
+                    if let Some(a) = impact(&mut self.impacts, s) {
+                        a.until_ms = a.until_ms.min(now);
+                    }
+                    set[i] = None;
+                    self.stats.recovered += 1;
+                }
+                return None;
+            }
+            for slot in &mut h.denied {
+                if let Some(d) = slot {
+                    if d.object.id == object.id {
+                        *slot = None;
+                        self.stats.recovered += 1;
+                    } else {
+                        d.grants_since = d.grants_since.saturating_add(1);
+                        d.separate &= object.family.is_some() && object.family != d.object.family;
+                    }
+                }
             }
             return None;
         }
         self.stats.denied_decisions += 1;
-        let Some(i) = index.or_else(|| set.iter().position(Option::is_none)) else {
+        let Some(i) = existing.or_else(|| set.iter().position(Option::is_none)) else {
             self.stats.untracked += 1;
             return None;
         };
         let h = set[i].get_or_insert(History {
             session,
-            first: now,
             ..Default::default()
         });
-        if h.incident.is_some() || h.targets[..h.count].contains(&target) {
+        if h.incident.is_some() {
             return None;
         }
-        if h.count == 0 {
-            h.common_shape = Some(object.shape);
-        } else if h.common_shape != Some(object.shape) {
-            h.common_shape = None;
-        }
-        h.targets[h.count] = target;
-        h.count += 1;
-        if h.count < h.targets.len() {
+        // A retry refreshes that object only. It cannot supply two votes.
+        let pos = h
+            .denied
+            .iter()
+            .position(|d| d.is_some_and(|v| v.object.id == object.id))
+            .or_else(|| h.denied.iter().position(Option::is_none))?;
+        h.denied[pos] = Some(Denial {
+            object,
+            at: now,
+            grants_since: 0,
+            separate: true,
+        });
+        let [Some(a), Some(b), Some(c)] = h.denied else {
             return None;
+        };
+        let all = [a, b, c];
+        let first = all.iter().map(|d| d.at).min()?;
+        let intervening_grants = all.iter().map(|d| d.grants_since).max()?;
+        let common_family =
+            object.family.is_some() && all.iter().all(|d| d.object.family == object.family);
+        let mixed = intervening_grants > 0;
+        let scoped = mixed && common_family && all.iter().all(|d| d.separate);
+        if mixed && !scoped {
+            // Do not let an advisory episode hide a subsequent cluster. Keep
+            // every distinct denial since the latest grant for that evidence.
+            for slot in &mut h.denied {
+                if slot.is_some_and(|d| d.grants_since > 0) {
+                    *slot = None;
+                }
+            }
+            if h.observed.is_some_and(|s| now < s.expires_ms) {
+                return None;
+            }
         }
         self.stats.episodes += 1;
+        self.stats.mixed_episodes += u64::from(mixed);
+        self.stats.scoped_episodes += u64::from(scoped);
         let incident = Sequence {
             route,
             episode: self.stats.episodes,
-            distinct_denied_objects: h.count as u8,
-            span_ms: now.saturating_sub(h.first),
+            distinct_denied_objects: 3,
+            intervening_grants,
+            common_family,
+            scoped,
+            span_ms: now.saturating_sub(first),
             expires_ms: now.saturating_add(LIFETIME),
         };
-        h.incident = Some(incident);
-        if enforce {
+        if mixed && !scoped {
+            h.observed = Some(incident);
+        } else {
+            h.observed = None;
+            h.incident = Some(incident);
+        }
+        h.scope = scoped;
+        // Mixed evidence alone must not authorize a blanket guard.
+        if enforce && (!mixed || scoped) {
             h.until = now.saturating_add(INITIAL);
+        }
+        let record = Impact {
+            episode: incident.episode,
+            opened_ms: now,
+            review_ms: None,
+            installed_ms: None,
+            narrowed_ms: None,
+            scope_revoked_ms: None,
+            until_ms: h.until,
+            initial_rejected: 0,
+            review_rejected: 0,
+            policy_rejected: 0,
+            scoped,
+            effect: SessionEffect::default(),
+        };
+        if self.impacts.is_empty() {
+            self.impacts.reserve_exact(LOG_SIZE);
+        }
+        if self.impacts.len() < LOG_SIZE {
+            self.impacts.push(record);
+        } else {
+            self.impacts[index(incident.episode)] = record;
         }
         Some(incident)
     }
 
-    pub fn reject(&mut self, session: u64, object: Object, now: u64) -> bool {
-        let Some(set) = self.sets.get_mut(session as usize % 64) else {
-            return false;
-        };
-        for h in set.iter_mut().flatten() {
-            let Some(s) = h.incident else {
-                continue;
-            };
-            if h.session != session
-                || now >= s.expires_ms
-                || (!h.reviewing && now >= h.until)
-                || h.targets.contains(&object.id)
-            {
-                continue;
-            }
-            if self
-                .grants
-                .get(session as usize % 256)
-                .copied()
+    pub fn admit(&mut self, session: u64, object: Object, now: u64) -> Admission {
+        let Some(h) = self.sets.get_mut(session as usize % 64).and_then(|set| {
+            set.iter_mut()
                 .flatten()
-                .is_some_and(|g| {
-                    g.session == session
-                        && g.target == object.id
-                        && now.saturating_sub(g.at) <= WINDOW
-                })
-            {
-                self.stats.prior_grant_rechecks += 1;
-                return false;
-            }
-            // Reserve under the admission lock. Even parallel requests share one try.
-            if !h.rechecked && h.common_shape.is_some_and(|v| v != object.shape) {
-                h.rechecked = true;
-                self.stats.distinct_shape_rechecks += 1;
-                return false;
-            }
-            if now < s.expires_ms - LIFETIME + INITIAL {
-                self.stats.initial_rejected += 1;
-            } else if h.reviewing {
-                self.stats.review_rejected += 1;
-            } else {
-                self.stats.policy_rejected += 1;
-            }
-            return true;
+                .find(|h| h.session == session && h.active(now))
+        }) else {
+            return Admission::Forward(None);
+        };
+        let s = h.incident.expect("active episode");
+        if h.has(object) {
+            return Admission::Forward(Some(s));
         }
-        false
+        if self.grants.contains(session, object.id, now) {
+            self.stats.prior_grant_rechecks += 1;
+            return Admission::Forward(Some(s));
+        }
+        // Reserve before forwarding. A missing/invalid response consumes the
+        // remaining budget, as does a denial outside the established family.
+        if h.scope
+            && !h.conflicting
+            && h.other_family(object)
+            && h.pending.is_none()
+            && now >= h.next_check
+        {
+            h.pending = Some(object.id);
+            h.next_check = now.saturating_add(1000);
+            self.stats.scope_rechecks += 1;
+            return Admission::Forward(Some(s));
+        }
+        let shape = h.denied[0].expect("active evidence").object.shape;
+        if !h.rechecked
+            && shape != object.shape
+            && h.denied.iter().flatten().all(|d| d.object.shape == shape)
+        {
+            h.rechecked = true;
+            self.stats.distinct_shape_rechecks += 1;
+            return Admission::Forward(Some(s));
+        }
+
+        let record = impact(&mut self.impacts, s);
+        let (counter, stage) = if now < s.expires_ms - LIFETIME + INITIAL {
+            (
+                &mut self.stats.initial_rejected,
+                record.map(|a| (&mut a.initial_rejected, &mut a.effect)),
+            )
+        } else if h.reviewing {
+            (
+                &mut self.stats.review_rejected,
+                record.map(|a| (&mut a.review_rejected, &mut a.effect)),
+            )
+        } else {
+            (
+                &mut self.stats.policy_rejected,
+                record.map(|a| (&mut a.policy_rejected, &mut a.effect)),
+            )
+        };
+        *counter += 1;
+        if let Some((count, effect)) = stage {
+            *count = count.saturating_add(1);
+            effect.blocked = effect.blocked.saturating_add(1);
+        }
+        Admission::Reject(s)
+    }
+
+    #[cfg(test)]
+    fn reject(&mut self, session: u64, object: Object, now: u64) -> bool {
+        matches!(self.admit(session, object, now), Admission::Reject(_))
+    }
+
+    /// Run the controller's bounded, local impact check under the admission
+    /// lock. It can only reduce the live guard. It cannot change its deadline.
+    pub fn feedback(
+        &mut self,
+        session: u64,
+        s: Sequence,
+        now: u64,
+        response: Option<(Object, bool)>,
+        should_narrow: fn(Sequence, SessionEffect) -> bool,
+    ) {
+        let Some(h) = self.sets.get_mut(session as usize % 64).and_then(|set| {
+            set.iter_mut()
+                .flatten()
+                .find(|h| h.session == session && h.incident == Some(s) && h.active(now))
+        }) else {
+            return;
+        };
+        let mut record = impact(&mut self.impacts, s);
+        if let Some((object, granted)) = response {
+            if h.pending == Some(object.id) {
+                h.pending = None;
+                if granted {
+                    self.stats.scope_granted += 1;
+                } else {
+                    self.stats.scope_denied += 1;
+                }
+            }
+            if !granted && !h.has(object) {
+                if h.scope && !h.conflicting {
+                    // Never extend a broader policy on an earlier, scoped vote.
+                    h.reviewing = false;
+                    h.until = h.until.min(s.expires_ms - LIFETIME + INITIAL);
+                    self.stats.scope_revoked += 1;
+                    if let Some(a) = &mut record {
+                        a.scope_revoked_ms = Some(now);
+                        a.until_ms = a.until_ms.min(h.until.max(now));
+                    }
+                }
+                h.conflicting = true;
+                if let Some(a) = &mut record {
+                    a.effect.other_denials = a.effect.other_denials.saturating_add(1);
+                }
+            } else if granted
+                && h.other_family(object)
+                && let Some(a) = &mut record
+            {
+                a.effect.other_grants = a.effect.other_grants.saturating_add(1);
+            }
+        }
+        if let Some(a) = record
+            && (h.reviewing || a.installed_ms.is_some())
+        {
+            self.stats.effect_reviews += 1;
+            if !h.scope && !h.conflicting && s.common_family && should_narrow(s, a.effect) {
+                h.scope = true;
+                a.effect.narrowed = true;
+                a.narrowed_ms = Some(now);
+                self.stats.narrowed += 1;
+            }
+        }
+    }
+
+    fn find(&mut self, s: Sequence) -> Option<&mut History> {
+        self.sets
+            .iter_mut()
+            .flatten()
+            .flatten()
+            .find(|h| h.incident == Some(s))
     }
 
     pub fn begin_review(&mut self, s: Sequence, now: u64) -> bool {
         if now >= s.expires_ms {
             return false;
         }
-        if let Some(h) = self
-            .sets
-            .iter_mut()
-            .flatten()
-            .flatten()
-            .find(|h| h.incident == Some(s) && h.until != 0 && h.until < s.expires_ms)
+        if let Some(h) = self.find(s)
+            && !(h.scope && h.conflicting)
+            && h.until != 0
+            && h.until < s.expires_ms
         {
             h.reviewing = true;
+            if let Some(a) = impact(&mut self.impacts, s) {
+                a.review_ms.get_or_insert(now);
+                a.until_ms = s.expires_ms;
+            }
             return true;
         }
         false
     }
 
-    pub fn finish_review(&mut self, s: Sequence) {
-        if let Some(h) = self
-            .sets
-            .iter_mut()
-            .flatten()
-            .flatten()
-            .find(|h| h.incident == Some(s))
+    pub fn finish_review(&mut self, s: Sequence, now: u64) {
+        if let Some(h) = self.find(s)
+            && h.reviewing
         {
             h.reviewing = false;
+            let end = h.until.max(now).min(s.expires_ms);
+            if let Some(a) = impact(&mut self.impacts, s) {
+                a.until_ms = end;
+            }
         }
     }
 
@@ -246,29 +487,33 @@ impl Tracker {
                 .iter()
                 .flatten()
                 .flatten()
-                .any(|h| h.incident == Some(s))
+                .any(|h| h.incident == Some(s) || h.observed == Some(s))
     }
 
     pub fn extend(&mut self, s: Sequence, now: u64) -> bool {
-        if now >= s.expires_ms {
-            return false;
-        }
-        for h in self.sets.iter_mut().flatten().flatten() {
-            if h.incident == Some(s) && h.reviewing {
-                h.reviewing = false;
-                h.until = s.expires_ms;
-                self.stats.extensions += 1;
-                return true;
+        if now < s.expires_ms
+            && let Some(h) = self.find(s)
+            && h.reviewing
+        {
+            h.reviewing = false;
+            h.until = s.expires_ms;
+            self.stats.extensions += 1;
+            if let Some(a) = impact(&mut self.impacts, s) {
+                a.installed_ms = Some(now);
             }
+            return true;
         }
         false
     }
 
-    pub fn revoke(&mut self) {
+    pub fn revoke(&mut self, now: u64) {
         for h in self.sets.iter_mut().flatten().flatten() {
             if let Some(s) = h.incident {
                 h.reviewing = false;
                 h.until = h.until.min(s.expires_ms - LIFETIME + INITIAL);
+                if let Some(a) = impact(&mut self.impacts, s) {
+                    a.until_ms = a.until_ms.min(h.until.max(now));
+                }
             }
         }
     }
@@ -281,6 +526,7 @@ mod tests {
         Object {
             id,
             shape: Shape::Integer,
+            family: None,
         }
     }
 
@@ -299,7 +545,7 @@ mod tests {
         assert!(t.reject(1, obj(13), 5030));
         assert!(t.reject(1, obj(13), 16030));
         assert!(t.extend(s, 16030));
-        t.finish_review(s);
+        t.finish_review(s, 16030);
         assert!(t.reject(1, obj(13), 16030));
         assert!(!t.reject(1, obj(13), s.expires_ms));
         assert_eq!(
@@ -319,9 +565,9 @@ mod tests {
             let s = incident(&mut t);
             assert!(t.begin_review(s, 31));
             if revoke {
-                t.revoke();
+                t.revoke(32);
             } else {
-                t.finish_review(s);
+                t.finish_review(s, 32);
             }
             assert!(t.reject(1, obj(13), 32));
             assert!(!t.reject(1, obj(13), 5030));
@@ -349,6 +595,71 @@ mod tests {
     }
 
     #[test]
+    fn independent_window_drops_only_expired_or_recovered_objects() {
+        let mut t = Tracker::default();
+        for (id, at, granted) in [
+            (1, 0, false),
+            (2, 20, false),
+            (1, 30, true),
+            (3, 40, false),
+            (4, WINDOW + 21, false),
+            (4, WINDOW + 22, false),
+        ] {
+            assert!(t.observe(0, 1, obj(id), granted, at, true).is_none());
+        }
+        let s = t.observe(0, 1, obj(5), false, WINDOW + 23, true).unwrap();
+        assert_eq!(s.span_ms, WINDOW - 17);
+        assert_eq!(s.intervening_grants, 0);
+        assert!(t.reject(1, obj(6), WINDOW + 24));
+    }
+
+    #[test]
+    fn advisory_mixed_episode_does_not_hide_a_subsequent_cluster() {
+        let mut t = Tracker::default();
+        t.observe(0, 1, obj(1), false, 1, true);
+        t.observe(0, 1, obj(9), true, 2, true);
+        t.observe(0, 1, obj(2), false, 3, true);
+        let advisory = t.observe(0, 1, obj(3), false, 4, true).unwrap();
+        assert_eq!(advisory.intervening_grants, 1);
+        assert!(!t.begin_review(advisory, 5));
+        assert!(!t.reject(1, obj(4), 5));
+        let fresh = t.observe(0, 1, obj(4), false, 6, true).unwrap();
+        assert_eq!(fresh.intervening_grants, 0);
+        assert!(!t.current(advisory, 7));
+        assert!(t.reject(1, obj(5), 7));
+    }
+
+    #[test]
+    fn conflicting_recheck_cannot_broaden_a_scoped_review_or_policy() {
+        for installed in [false, true] {
+            let mut t = Tracker::default();
+            let key = |id, family| Object {
+                family: Some(family),
+                ..obj(id)
+            };
+            t.observe(0, 1, key(1, 7), false, 0, true);
+            t.observe(0, 1, key(10, 8), true, 1, true);
+            t.observe(0, 1, key(2, 7), false, 2, true);
+            let s = t.observe(0, 1, key(3, 7), false, 3, true).unwrap();
+            assert!(s.scoped && t.begin_review(s, 4));
+            if installed {
+                assert!(t.extend(s, 5));
+            }
+            assert!(matches!(
+                t.admit(1, key(20, 9), 6000),
+                Admission::Forward(Some(_))
+            ));
+            assert!(t.reject(1, key(21, 9), 8000));
+            t.feedback(1, s, 8001, Some((key(20, 9), false)), |_, _| false);
+            assert!(!t.extend(s, 8002));
+            assert!(!t.begin_review(s, 8003));
+            assert!(!t.reject(1, key(21, 9), 8004));
+            assert_eq!(t.stats.scope_revoked, 1);
+            assert_eq!(t.impact(s.episode).unwrap().until_ms, 8001);
+        }
+    }
+
+    #[test]
     fn long_gaps_retries_and_recovery() {
         let mut t = Tracker::default();
         let deny = |t: &mut Tracker, target, at| t.observe(0, 1, obj(target), false, at, true);
@@ -364,7 +675,7 @@ mod tests {
         assert!(t.begin_review(s, 509_000));
         assert!(t.extend(s, 510_000));
         assert!(t.reject(1, obj(5), 511_000));
-        t.revoke();
+        t.revoke(511_000);
         assert!(!t.reject(1, obj(5), 511_000));
         t.observe(0, 1, obj(4), true, 512_000, true);
         assert!(!t.extend(s, 513_000));

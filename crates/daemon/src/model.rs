@@ -5,6 +5,7 @@ use blackwall_graph::{EventId, Execution, Rationale, Recommendation, StateGraph}
 use blackwall_policy::Action;
 use serde::Serialize;
 use std::collections::VecDeque;
+use std::sync::Arc;
 use tokio::runtime::Runtime;
 
 use crate::engine::{Engine, Message};
@@ -54,6 +55,10 @@ struct Attempt {
     basis: Option<blackwall_policy::Basis>,
     failure: Option<(Phase, Failure)>,
     outcome: Option<Execution>,
+    #[serde(skip)]
+    session: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    impact: Option<blackwall_reflex::sequence::Impact>,
 }
 
 #[derive(Clone, Copy)]
@@ -155,7 +160,7 @@ impl Controller {
     pub fn submit(
         &mut self,
         graph: &StateGraph,
-        engine: &Engine,
+        engine: &Arc<Engine>,
         signal: Signal,
         trigger: EventId,
     ) {
@@ -239,12 +244,12 @@ impl Controller {
         self.dispatch(graph, engine);
     }
 
-    pub fn wake(&mut self, graph: &StateGraph, engine: &Engine) {
+    pub fn wake(&mut self, graph: &StateGraph, engine: &Arc<Engine>) {
         self.wake_scheduled = false;
         self.dispatch(graph, engine);
     }
 
-    pub fn dispatch(&mut self, graph: &StateGraph, engine: &Engine) {
+    pub fn dispatch(&mut self, graph: &StateGraph, engine: &Arc<Engine>) {
         self.status.pending = self.pending.len();
         if self.status.running || self.pending.is_empty() {
             return;
@@ -287,10 +292,19 @@ impl Controller {
         }
     }
 
-    fn launch(&mut self, graph: &StateGraph, engine: &Engine, signal: Signal, trigger: EventId) {
+    fn launch(
+        &mut self,
+        graph: &StateGraph,
+        engine: &Arc<Engine>,
+        signal: Signal,
+        trigger: EventId,
+    ) {
         let status = &mut self.status;
         let started_ms = engine.now();
         let mut incident = Incident::capture(graph, engine.asset, signal);
+        if let SignalKind::Sequence(s) = signal.kind {
+            engine.session_context(s, &mut incident);
+        }
         if let SignalKind::Access(w) = signal.kind {
             incident.prior = Some(engine.route_history(w.route));
         }
@@ -335,10 +349,15 @@ impl Controller {
         let generation = status.generation;
         let queue = engine.queue.downgrade();
         let model = self.settings.coordinator.clone();
+        let source = Arc::downgrade(engine);
         self.runtime.spawn(async move {
-            let result = tokio::spawn(async move { model.investigate(incident).await })
-                .await
-                .unwrap_or(Err((Phase::Analysis, Failure::WorkerFailed)));
+            let result = tokio::spawn(async move {
+                model
+                    .investigate_with_effect(incident, |s| source.upgrade()?.session_effect(s))
+                    .await
+            })
+            .await
+            .unwrap_or(Err((Phase::Analysis, Failure::WorkerFailed)));
             if let Some(tx) = queue.upgrade() {
                 let completed = Completed {
                     signal,
@@ -351,6 +370,16 @@ impl Controller {
                 let _ = tx.send(Message::Reviewed(Box::new(completed))).await;
             }
         });
+    }
+
+    pub fn refresh_impacts(&mut self, trackers: &[blackwall_reflex::sequence::Tracker]) {
+        for attempt in &mut self.status.attempts {
+            if attempt.session
+                && let (Some(route), Some(episode)) = (attempt.route, attempt.episode)
+            {
+                attempt.impact = trackers[route as usize].impact(episode);
+            }
+        }
     }
 
     pub fn supports_session(&self) -> bool {
@@ -424,6 +453,8 @@ impl Controller {
             basis: finished.result.as_ref().ok().and_then(|r| r.basis),
             failure: finished.result.as_ref().err().copied(),
             outcome: None,
+            session: matches!(finished.signal.kind, SignalKind::Sequence(_)),
+            impact: None,
         });
         let review = match finished.result {
             Ok(value) => value,

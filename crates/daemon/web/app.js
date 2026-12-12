@@ -145,7 +145,10 @@ function renderAgentList() {
       element("p", s.denied_decisions + " denials · " + s.episodes + " sequences · " +
         s.initial_rejected + " initial blocks · " + (s.review_rejected ?? 0) + " during review · " +
         s.policy_rejected + " policy blocks · " + ((s.prior_grant_rechecks ?? 0) +
-          (s.distinct_shape_rechecks ?? 0)) + " rechecks · " +
+          (s.distinct_shape_rechecks ?? 0) + (s.scope_rechecks ?? 0)) + " rechecks · " +
+        (s.mixed_episodes ?? 0) + " mixed · " + (s.scoped_episodes ?? 0) + " initially scoped · " +
+        (s.narrowed ?? 0) + " narrowed after review · " + (s.scope_granted ?? 0) + " scoped rechecks granted · " +
+        (s.scope_denied ?? 0) + " denied · " +
         s.recovered + " recovered · " + s.untracked + " untracked"));
     row.append(icon("shield"), text, tag(s.extensions + " extensions", s.untracked ? "warn" : ""));
     byId("agent-list").append(row);

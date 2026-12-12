@@ -5,7 +5,7 @@
 
 use std::{collections::BTreeMap, future::Future, pin::Pin, sync::Arc, time::Duration};
 
-use blackwall_event::{AssetId, Signal, SignalKind, SystemIntegrity};
+use blackwall_event::{AssetId, Sequence, SessionEffect, Signal, SignalKind, SystemIntegrity};
 use blackwall_graph::{EventKind, PRESSURE_MS, StateGraph};
 use blackwall_policy::{Action, AgentLimit, Basis};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -76,6 +76,18 @@ pub struct RouteHistory {
     pub untracked: u64,
 }
 
+/// Recommend a smaller scope when upstream decisions show concurrent use.
+/// A caller must revalidate the live guard before changing its scope. No model
+/// output or previous episode can authorize this adjustment.
+pub fn should_narrow(sequence: Sequence, effect: SessionEffect) -> bool {
+    sequence.common_family
+        && !sequence.scoped
+        && !effect.narrowed
+        && effect.blocked > 0
+        && effect.other_grants > 0
+        && effect.other_denials == 0
+}
+
 /// No names, IPs, request content, authorization material or free-form event text.
 #[derive(Debug, Serialize)]
 pub struct Incident {
@@ -85,7 +97,11 @@ pub struct Incident {
     #[serde(skip_serializing_if = "Option::is_none")]
     access: Option<blackwall_event::AccessWindow>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    sequence: Option<blackwall_event::Sequence>,
+    sequence: Option<Sequence>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_effect: Option<SessionEffect>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_session_effect: Option<SessionEffect>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_guard_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -142,6 +158,8 @@ impl Incident {
                 SignalKind::Sequence(s) => Some(s),
                 _ => None,
             },
+            session_effect: None,
+            previous_session_effect: None,
             session_guard_ms: None,
             security: match signal.kind {
                 SignalKind::Security(r) => Some(r),
@@ -305,7 +323,12 @@ async fn ask<T: DeserializeOwned>(
     schema: Value,
 ) -> Result<T, Failure> {
     let evidence = if context["incident"]["trigger"] == "sequence" {
-        "A sequence is a single credential on a single route. Each distinct object was denied in a paired JSON response despite HTTP success. No intervening grant occurred. A session guard affects only new objects for that credential, permits retries of prior objects, and ends on recovery of a denied object or expiry. Reflex lets the upstream recheck a recently granted object and one different ID shape during a consistent denial pattern. Other credentials on the same IP are unaffected. Consider legitimate mistakes and automated activity."
+        "One credential, one route. Upstream JSON denials persist across unrelated grants. \
+         Guards target new objects until recovery or expiry. Reflex permits retries of trigger objects, \
+         upstream rechecks of recently granted objects and one different ID shape for consistent shapes. \
+         Scoped or narrowed guards focus on a shared structured ID family with bounded outside rechecks. \
+         With intervening_grants > 0 and scoped=false, observe only. Blocks have unknown outcomes. \
+         previous_session_effect is route collateral context only, never evidence against this credential."
     } else {
         "Pressure samples are spaced >=1s per peer. peer_window counts requests and raw quota excess independent of any temporary limit."
     };
@@ -335,10 +358,10 @@ async fn assess(
 ) -> Result<Finding, Failure> {
     let focus = match (access, task.role) {
         (_, Role::Integrity) if input["incident"]["trigger"] == "sequence" => {
-            "Judge cross-object access risk from actual JSON decisions. Three distinct object denials under one authorization in five minutes without an intervening grant indicate potential unauthorized exploration even at low volume. Consider benign explanations."
+            "Assess risk from distinct object denials within five minutes even at low volume. Weigh mixed use and benign mistakes. Local blocks are not upstream denials."
         }
         (_, Role::Collateral) if input["incident"]["trigger"] == "sequence" => {
-            "Assess incremental harm of briefly denying only NEW objects on this route for the same credential after distinct denials. Other clients and prior targets remain available. A grant on a previously denied object resets the guard."
+            "Assess harm to legitimate work from extending the current guard. Weigh intervening_grants, other families' grants and denials, and remaining scope. These signals cannot prove false positives."
         }
         (_, Role::Integrity) if security => {
             "Assess the reported security impact independently of request volume. Security reports come from local operators. A contract violation alone may be a configuration error."
@@ -391,14 +414,34 @@ impl Coordinator {
     }
 
     pub async fn investigate(&self, incident: Incident) -> Result<Review, (Phase, Failure)> {
+        self.investigate_with_effect(incident, |_| None).await
+    }
+
+    /// Refresh local counts between model phases without exposing object keys
+    /// or holding an admission lock over a provider call.
+    pub async fn investigate_with_effect(
+        &self,
+        incident: Incident,
+        sample: impl Fn(Sequence) -> Option<SessionEffect>,
+    ) -> Result<Review, (Phase, Failure)> {
         let mut phase = Phase::Plan;
-        tokio::time::timeout(self.timeout, self.run(incident, &mut phase))
+        tokio::time::timeout(self.timeout, self.run(incident, &mut phase, sample))
             .await
             .unwrap_or(Err(Failure::Timeout))
             .map_err(|e| (phase, e))
     }
 
-    async fn run(&self, incident: Incident, phase: &mut Phase) -> Result<Review, Failure> {
+    async fn run(
+        &self,
+        mut incident: Incident,
+        phase: &mut Phase,
+        sample: impl Fn(Sequence) -> Option<SessionEffect>,
+    ) -> Result<Review, Failure> {
+        let refresh = |incident: &mut Incident| {
+            if let Some(effect) = incident.sequence.and_then(&sample) {
+                incident.session_effect = Some(effect);
+            }
+        };
         let access = incident.access.is_some();
         let security = incident.sequence.is_some()
             || incident.security.is_some()
@@ -440,6 +483,7 @@ impl Coordinator {
             return Err(Failure::InvalidOutput);
         }
         *phase = Phase::Analysis;
+        refresh(&mut incident);
         let mut jobs = JoinSet::new();
         for task in plan.tasks {
             let model = self
@@ -467,6 +511,7 @@ impl Coordinator {
             .map(|f| json!({"role":f.role, "assessment":f.assessment}))
             .collect();
         *phase = Phase::Synthesis;
+        refresh(&mut incident);
         let actions: &[&str] = if incident.session_guard_ms.is_some() {
             &["observe", "inspect", "guard_session"]
         } else if incident.hold_remaining_ms.is_some() {
@@ -488,7 +533,7 @@ impl Coordinator {
         let verdict: Verdict = ask(
             &self.planner,
             if incident.sequence.is_some() {
-                "Decide on a short session guard. The same credential received distinct JSON object denials with no intervening grant. No traffic spike is required. guard_session temporarily denies only new objects on this route for that credential. Require session_guard_ms, elevated integrity risk and low collateral risk. Inspect conflicts and uncertainty. Cite the evidence."
+                "Use guard_session to extend the current guard only with session_guard_ms, elevated integrity risk and low collateral risk. Weigh mixed activity, recheck outcomes and guard scope. Inspect conflicts and uncertainty. Cite evidence."
             } else if security {
                 "Review the security finding and recommend a defensive next step. Inspect contract deviations and uncertain evidence. Only consider hold_route for a trusted report with available hold_remaining_ms, elevated integrity risk, low collateral risk and no impaired dependency. The hold affects every client of one route. State uncertainty."
             } else if access {
@@ -520,5 +565,62 @@ impl Coordinator {
             action,
             summary: verdict.summary,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn narrowing_requires_local_impact_and_independent_grants() {
+        let sequence = Sequence {
+            route: 1,
+            episode: 2,
+            distinct_denied_objects: 3,
+            intervening_grants: 0,
+            common_family: true,
+            scoped: false,
+            span_ms: 10_000,
+            expires_ms: 70_000,
+        };
+        let effect = SessionEffect {
+            blocked: 1,
+            other_grants: 1,
+            ..Default::default()
+        };
+        assert!(should_narrow(sequence, effect));
+        for insufficient in [
+            SessionEffect {
+                blocked: 0,
+                ..effect
+            },
+            SessionEffect {
+                other_grants: 0,
+                ..effect
+            },
+            SessionEffect {
+                other_denials: 1,
+                ..effect
+            },
+            SessionEffect {
+                narrowed: true,
+                ..effect
+            },
+        ] {
+            assert!(!should_narrow(sequence, insufficient));
+        }
+        for ineligible in [
+            Sequence {
+                common_family: false,
+                ..sequence
+            },
+            Sequence {
+                scoped: true,
+                ..sequence
+            },
+        ] {
+            assert!(!should_narrow(ineligible, effect));
+        }
     }
 }

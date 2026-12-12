@@ -118,8 +118,24 @@ pub struct Sequence {
     pub route: u8,
     pub episode: u64,
     pub distinct_denied_objects: u8,
+    /// Grants on other objects within the denial sequence.
+    pub intervening_grants: u32,
+    /// The denied IDs share a structured family. The family key stays in Reflex.
+    pub common_family: bool,
+    /// The guard was restricted to that family at episode creation.
+    pub scoped: bool,
     pub span_ms: u64,
     pub expires_ms: u64,
+}
+
+/// Redacted observations since the episode opened. A local block has no
+/// upstream verdict and cannot by itself establish a false positive.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct SessionEffect {
+    pub blocked: u32,
+    pub other_grants: u32,
+    pub other_denials: u32,
+    pub narrowed: bool,
 }
 
 /// Accepted only through the private control socket.
