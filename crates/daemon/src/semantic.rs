@@ -1,5 +1,6 @@
 //! Only bounded JSON objects are inspected. Keep body values out of events.
 use blackwall_event::Violation;
+use blackwall_reflex::sequence::{Object, Shape};
 use serde::{
     Deserialize, Deserializer,
     de::{self, MapAccess, SeqAccess, Visitor},
@@ -64,7 +65,7 @@ impl Rules {
         bytes: &[u8],
         response: bool,
         hash: &RandomState,
-        requested: Option<u64>,
+        requested: Option<Object>,
     ) -> Result<Inspection, Violation> {
         let Strict(doc) = serde_json::from_slice(bytes).map_err(|_| Violation::InvalidDocument)?;
         if !doc.is_object() {
@@ -82,8 +83,24 @@ impl Rules {
             return Ok(Inspection::default());
         };
         let target = match doc.get(&d.object_key) {
-            Some(Value::String(s)) if (1..=256).contains(&s.len()) => hash.hash_one((0_u8, s)),
-            Some(Value::Number(n)) if n.is_i64() || n.is_u64() => hash.hash_one((1_u8, n)),
+            Some(Value::String(s)) if (1..=256).contains(&s.len()) => Object {
+                id: hash.hash_one((0_u8, s)),
+                shape: if s.bytes().all(|b| b.is_ascii_digit()) {
+                    Shape::Digits
+                } else if s.chars().all(char::is_alphabetic) {
+                    Shape::Letters
+                } else if s.chars().any(char::is_alphabetic)
+                    && s.bytes().any(|b| b.is_ascii_digit())
+                {
+                    Shape::Mixed
+                } else {
+                    Shape::Other
+                },
+            },
+            Some(Value::Number(n)) if n.is_i64() || n.is_u64() => Object {
+                id: hash.hash_one((1_u8, n)),
+                shape: Shape::Integer,
+            },
             _ => return Err(Violation::InvalidDocument),
         };
         if response && requested != Some(target) {
@@ -107,7 +124,7 @@ impl Rules {
 
 #[derive(Default)]
 pub struct Inspection {
-    pub target: Option<u64>,
+    pub target: Option<Object>,
     pub granted: Option<bool>,
 }
 

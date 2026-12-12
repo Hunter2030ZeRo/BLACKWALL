@@ -83,7 +83,7 @@ impl Proxy {
         headers: &HeaderMap,
         body: Incoming,
         response: bool,
-        requested: Option<u64>,
+        requested: Option<blackwall_reflex::sequence::Object>,
     ) -> Result<(ProxyBody, Inspection), Response<ProxyBody>> {
         let enforce = self.engine.policy.reject_excess();
         let record = |violation| {

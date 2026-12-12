@@ -305,7 +305,7 @@ async fn ask<T: DeserializeOwned>(
     schema: Value,
 ) -> Result<T, Failure> {
     let evidence = if context["incident"]["trigger"] == "sequence" {
-        "A sequence is a single credential on a single route. Each distinct object was denied in a paired JSON response despite HTTP success. No intervening grant occurred. A session guard affects only new objects for that credential, permits retries of prior objects, and ends on grant or expiry. Other credentials on the same IP are unaffected. Consider legitimate mistakes and automated activity."
+        "A sequence is a single credential on a single route. Each distinct object was denied in a paired JSON response despite HTTP success. No intervening grant occurred. A session guard affects only new objects for that credential, permits retries of prior objects, and ends on recovery of a denied object or expiry. Reflex lets the upstream recheck a recently granted object and one different ID shape during a consistent denial pattern. Other credentials on the same IP are unaffected. Consider legitimate mistakes and automated activity."
     } else {
         "Pressure samples are spaced >=1s per peer. peer_window counts requests and raw quota excess independent of any temporary limit."
     };
@@ -338,7 +338,7 @@ async fn assess(
             "Judge cross-object access risk from actual JSON decisions. Three distinct object denials under one authorization in five minutes without an intervening grant indicate potential unauthorized exploration even at low volume. Consider benign explanations."
         }
         (_, Role::Collateral) if input["incident"]["trigger"] == "sequence" => {
-            "Assess incremental harm of briefly denying only NEW objects on this route for the same credential after distinct denials. Other clients and prior targets remain available. A grant resets the guard."
+            "Assess incremental harm of briefly denying only NEW objects on this route for the same credential after distinct denials. Other clients and prior targets remain available. A grant on a previously denied object resets the guard."
         }
         (_, Role::Integrity) if security => {
             "Assess the reported security impact independently of request volume. Security reports come from local operators. A contract violation alone may be a configuration error."

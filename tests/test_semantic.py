@@ -1,6 +1,8 @@
 """Defensive body and sequence checks using the local records simulator."""
 import json
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 import unittest
 
 from semantic_fixture import fixture, send, snapshot
@@ -38,6 +40,59 @@ class Semantic(unittest.TestCase):
             self.assertEqual(send(port, "denied-c")[0], 200)
             self.assertEqual(send(port, "denied-d")[0], 403)
             self.assertEqual(snapshot(sock)["sequences"][0]["initial_rejected"], 1)
+
+    def test_same_session_rechecks_do_not_clear_other_denials(self):
+        with fixture() as (port, sock, _):
+            self.assertEqual(send(port, "invoice-44")[0], 200)
+            for i in range(3):
+                self.assertEqual(send(port, f"denied-{i}")[0], 200)
+            self.assertEqual(send(port, "invoice-44")[0], 200)
+            self.assertEqual(send(port, "invoice-45")[0], 403)
+            self.assertEqual(send(port, "summary")[0], 200)
+            self.assertEqual(send(port, "summary")[0], 200)
+            self.assertEqual(send(port, "another")[0], 403)
+            self.assertEqual(send(port, "denied-4")[0], 403)
+            stats = snapshot(sock)["sequences"][0]
+            self.assertEqual(stats["prior_grant_rechecks"], 2)
+            self.assertEqual(stats["distinct_shape_rechecks"], 1)
+            self.assertEqual(stats["recovered"], 0)
+
+    def test_parallel_shape_exception_is_reserved_once(self):
+        with fixture() as (port, sock, _):
+            for i in range(3):
+                self.assertEqual(send(port, f"denied-{i}")[0], 200)
+            # Every candidate has another shape, but the upstream still denies it.
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                replies = list(pool.map(lambda t: send(port, t), ("denied-a", "denied-b", "denied-c", "denied-d")))
+            self.assertEqual(sorted(code for code, _, _ in replies), [200, 403, 403, 403])
+            self.assertFalse(json.loads(next(b for c, _, b in replies if c == 200))["granted"])
+            self.assertEqual(snapshot(sock)["sequences"][0]["distinct_shape_rechecks"], 1)
+
+    def test_protection_survives_slow_review_and_releases_on_inspect(self):
+        entered, release = threading.Event(), threading.Event()
+
+        def slow(body, context):
+            if "reports" in context:
+                entered.set()
+                release.wait(9)
+                return dict(action="inspect", summary="Check for a client error.")
+            return review(body, context)
+
+        with models(slow, timeout=12000) as cfg:
+            cfg["allow_session_guard"] = True
+            with fixture(cfg=cfg) as (port, sock, _):
+                for i in range(3):
+                    self.assertEqual(send(port, f"denied-{i}")[0], 200)
+                try:
+                    self.assertTrue(entered.wait(2))
+                    time.sleep(5.2)
+                    self.assertEqual(send(port, "denied-4")[0], 403)
+                    self.assertEqual(snapshot(sock)["sequences"][0]["review_rejected"], 1)
+                finally:
+                    release.set()
+                data = wait_for(sock, done)
+                self.assertEqual(data["cerebral"]["attempts"][-1]["action"], "inspect")
+                self.assertEqual(send(port, "denied-5")[0], 200)
 
     def test_observe_keeps_original_document(self):
         with fixture(mode="observe") as (port, sock, _):

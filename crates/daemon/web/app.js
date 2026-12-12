@@ -143,7 +143,9 @@ function renderAgentList() {
     const text = element("div");
     text.append(element("strong", "Route " + index + " · JSON access decisions"),
       element("p", s.denied_decisions + " denials · " + s.episodes + " sequences · " +
-        s.initial_rejected + " initial blocks · " + s.policy_rejected + " policy blocks · " +
+        s.initial_rejected + " initial blocks · " + (s.review_rejected ?? 0) + " during review · " +
+        s.policy_rejected + " policy blocks · " + ((s.prior_grant_rechecks ?? 0) +
+          (s.distinct_shape_rechecks ?? 0)) + " rechecks · " +
         s.recovered + " recovered · " + s.untracked + " untracked"));
     row.append(icon("shield"), text, tag(s.extensions + " extensions", s.untracked ? "warn" : ""));
     byId("agent-list").append(row);

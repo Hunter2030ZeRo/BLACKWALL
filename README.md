@@ -145,7 +145,7 @@ target/release/blackwall serve examples/dashboard.json ./run/control.sock
 
 [JSON 본문 및 세션 분석](docs/semantic.md)은 서비스의 별도 신고 없이 금지 속성, 요청과 응답의 객체 불일치, HTTP 성공 응답 안의 업무상 거부를 검사합니다. 같은 인증값으로 여러 객체에서 접근이 거부되면 Reflex가 새 객체 접근을 일시 제한하고, Cerebral이 무결성 위험과 정상 이용자 영향을 검토합니다. 해당 경로를 사용하는 다른 인증값은 이 제한을 받지 않습니다.
 
-[설정 예제](examples/semantic.json) · [실제 CUDA Qwen 비교 시험과 오탐 사례](benchmarks/2026-12-12-semantic/README.md)
+[설정 예제](examples/semantic.json) · [첫 CUDA Qwen 비교 시험](benchmarks/2026-12-12-semantic/README.md) · [조사 중 보호 유지와 오탐 재시험](benchmarks/2026-12-12-session-review/README.md)
 
 ## 저빈도 보안 사건
 

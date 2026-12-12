@@ -218,11 +218,22 @@ impl Controller {
                 {
                     return;
                 }
-                self.pending.pop_back();
+                if let Some(displaced) = self.pending.pop_back() {
+                    engine.finish_session_review(displaced.signal.kind);
+                }
             }
             let pos = self
                 .pending
                 .partition_point(|p| p.priority() >= new.priority());
+            if let SignalKind::Sequence(s) = signal.kind
+                && self.settings.allow_session_guard
+                && engine.policy.permits_session(s, signal.at_ms)
+                && graph.integrity(signal.asset) == SystemIntegrity::Nominal
+                && graph.impaired_asset(signal.asset).is_none()
+                && self.next_ms < s.expires_ms
+            {
+                engine.begin_session_review(s);
+            }
             self.pending.insert(pos, new);
         }
         self.dispatch(graph, engine);
@@ -271,6 +282,7 @@ impl Controller {
                 self.launch(graph, engine, signal, trigger);
                 break;
             }
+            engine.finish_session_review(signal.kind);
             self.status.expired += 1;
         }
     }
@@ -288,6 +300,7 @@ impl Controller {
             && graph.integrity(signal.asset) == SystemIntegrity::Nominal
             && graph.impaired_asset(signal.asset).is_none()
             && started_ms < s.expires_ms
+            && engine.begin_session_review(s)
         {
             incident.session_guard_ms = Some(s.expires_ms - started_ms);
         }

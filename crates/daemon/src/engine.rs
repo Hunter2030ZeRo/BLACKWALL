@@ -142,7 +142,7 @@ impl Engine {
         self.rejected.fetch_add(1, Relaxed);
     }
 
-    pub fn decision(&self, route: u8, session: u64, object: u64, granted: bool) {
+    pub fn decision(&self, route: u8, session: u64, object: sequence::Object, granted: bool) {
         let mut fast = self.fast.lock().expect("fast path lock");
         let now = self.now();
         if let Some(s) = fast.sequences[route as usize].observe(
@@ -161,9 +161,21 @@ impl Engine {
         }
     }
 
-    pub fn reject_object(&self, route: u8, session: u64, object: u64) -> bool {
+    pub fn reject_object(&self, route: u8, session: u64, object: sequence::Object) -> bool {
         let mut fast = self.fast.lock().expect("fast path lock");
         fast.sequences[route as usize].reject(session, object, self.now())
+    }
+
+    pub fn begin_session_review(&self, s: Sequence) -> bool {
+        let mut fast = self.fast.lock().expect("fast path lock");
+        fast.upstream == SystemIntegrity::Nominal
+            && fast.sequences[s.route as usize].begin_review(s, self.now())
+    }
+
+    pub fn finish_session_review(&self, kind: SignalKind) {
+        if let SignalKind::Sequence(s) = kind {
+            self.fast.lock().expect("fast path lock").sequences[s.route as usize].finish_review(s);
+        }
     }
 
     pub fn current_sequence(&self, s: Sequence) -> bool {
@@ -553,6 +565,7 @@ pub(crate) fn spawn(
                             let outcome = propose(&engine, &mut graph, rec, signal, trigger, &proposals, Some(controller));
                             controller.record_outcome(outcome);
                         }
+                        engine.finish_session_review(signal.kind);
                         if let Some(controller) = &mut cerebral {
                             controller.dispatch(&graph, &engine);
                         }
