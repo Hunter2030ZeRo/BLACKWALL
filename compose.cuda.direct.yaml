@@ -1,0 +1,36 @@
+# Optional Linux x86-64 GPU 0 mapping for the tested driver layout without CDI.
+services:
+  llm:
+    deploy:
+      resources:
+        reservations:
+          devices: !reset []
+    devices:
+      - /dev/nvidia0:/dev/nvidia0:rw
+      - /dev/nvidiactl:/dev/nvidiactl:rw
+      - /dev/nvidia-uvm:/dev/nvidia-uvm:rw
+    volumes:
+      - type: bind
+        source: /usr/lib/libcuda.so.${BLACKWALL_DRIVER_VERSION:?Set the installed NVIDIA driver version}
+        target: /usr/lib/x86_64-linux-gnu/libcuda.so.1
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /usr/lib/libnvidia-ml.so.${BLACKWALL_DRIVER_VERSION:?Set the installed NVIDIA driver version}
+        target: /usr/lib/x86_64-linux-gnu/libnvidia-ml.so.1
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /usr/lib/libnvidia-ptxjitcompiler.so.${BLACKWALL_DRIVER_VERSION:?Set the installed NVIDIA driver version}
+        target: /usr/lib/x86_64-linux-gnu/libnvidia-ptxjitcompiler.so.1
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /usr/lib/libnvidia-gpucomp.so.${BLACKWALL_DRIVER_VERSION:?Set the installed NVIDIA driver version}
+        target: /usr/lib/x86_64-linux-gnu/libnvidia-gpucomp.so.${BLACKWALL_DRIVER_VERSION}
+        read_only: true
+        bind:
+          create_host_path: false

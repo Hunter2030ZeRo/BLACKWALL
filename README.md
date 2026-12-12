@@ -81,8 +81,9 @@ Linux에서 [기본 Compose 파일](compose.yaml)을 사용합니다. [배포 �
 | 구성 | 실행 서비스 | 사용 파일 |
 | --- | --- | --- |
 | 기본 관측 | `blackwall` | `compose.yaml` |
-| 로컬 GGUF 추론 | `blackwall`, `llm` | 기본 파일과 [compose.local.yaml](compose.local.yaml) |
-| 외부 API | `blackwall` | 기본 파일과 [compose.api.yaml](compose.api.yaml) |
+| 외부 추론 호스트 또는 관리형 API (운영 권장) | `blackwall` | 기본 파일과 [compose.api.yaml](compose.api.yaml) |
+| 로컬 CPU 추론 | `blackwall`, `llm` | 기본 파일과 [compose.local.yaml](compose.local.yaml) |
+| 로컬 NVIDIA CUDA 추론 | `blackwall`, `llm` | 로컬 CPU 구성에 [compose.cuda.yaml](compose.cuda.yaml) 추가 |
 
 ```sh
 docker compose up --build -d --wait
@@ -90,7 +91,7 @@ docker compose exec -T blackwall blackwall status /run/blackwall/control.sock
 docker compose down
 ```
 
-기본값은 루프백 `127.0.0.1:8080`에서 `127.0.0.1:8081`로 전달하는 관측 모드입니다. API 구성에는 모델 컨테이너, GGUF 파일, GPU가 필요하지 않습니다. 로컬 모드에서도 모델 준비나 복구를 기다리지 않고 Reflex가 요청을 처리합니다.
+기본값은 루프백 `127.0.0.1:8080`에서 `127.0.0.1:8081`로 전달하는 관측 모드입니다. Cerebral이 로컬 추론 서버와 외부 API 양쪽의 조사 계획, 병렬 분석, 최종 판단을 담당합니다. 운영 환경에서는 별도 추론 호스트나 관리형 HTTPS API에 연결하면 서비스 호스트에 모델 컨테이너, GGUF 파일, GPU가 필요 없습니다. 로컬 CUDA 구성에서는 추론 컨테이너에만 GPU를 할당합니다. 두 방식 모두 Reflex는 모델 응답을 기다리지 않고 요청을 처리합니다.
 
 ### 단일 OCI 컨테이너 직접 실행
 

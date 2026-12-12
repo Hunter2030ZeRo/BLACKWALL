@@ -1,0 +1,8 @@
+# Keep attribution headers out of the production image.
+services:
+  blackwall:
+    image: blackwall:soak
+    build:
+      args:
+        BLACKWALL_FEATURES: blackwall-daemon/soak-attribution
+    restart: "no"

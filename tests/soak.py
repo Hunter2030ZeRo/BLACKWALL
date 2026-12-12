@@ -113,7 +113,7 @@ async def monitor_model(pid, arms, start, minutes, rows):
         allocation = await gpu_memory()
         row["vram_mib"] = allocation.get(pid)
         for arm in arms:
-            row[arm.name + "_vram_mib"] = allocation.get(arm.process.pid, 0) if pid in allocation else None
+            row[arm.name + "_vram_mib"] = allocation.get(arm.pid, 0) if pid in allocation else None
         rows.append(row)
 
 
@@ -191,8 +191,23 @@ async def snapshot(sock):
             writer.close()
 
 
+async def docker(*args, env=None):
+    proc = await asyncio.create_subprocess_exec(
+        "docker", *args, cwd=ROOT, env=env, stdout=asyncio.subprocess.PIPE)
+    try:
+        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=45)
+    except (TimeoutError, asyncio.CancelledError):
+        proc.kill()
+        await proc.wait()
+        raise
+    if proc.returncode:
+        raise RuntimeError(f"docker {args[0]} failed ({proc.returncode})")
+    return stdout.strip()
+
+
 class Arm:
-    def __init__(self, name, base, minutes):
+    def __init__(self, name, base, minutes, compose=False):
+        self.compose = compose
         self.name = name
         self.sock = base / (name + ".sock")
         self.forwarded = Counter()
@@ -220,8 +235,29 @@ class Arm:
             self.model = config["cerebral"] = dict(model, allow_rate_limit=True)
         path = self.sock.with_suffix(".json")
         path.write_text(json.dumps(config))
+        if self.compose:
+            # Separate projects retain the real host-network listener and private
+            # control socket. The generator still binds all original source IPs.
+            path.chmod(0o644)
+            env = dict(os.environ, BLACKWALL_CONFIG=str(path))
+            project = self.sock.parent.name.lower() + "-" + self.name
+            prefix = ["compose", "-p", project, "-f", "compose.yaml", "-f", "tests/compose.soak.yaml"]
+            stack.push_async_callback(docker, *prefix, "down", "--timeout", "10", env=env)
+            await docker(*prefix, "up", "-d", "--no-build", "--wait", "--wait-timeout", "30", env=env)
+            self.container = (await docker(*prefix, "ps", "-q", "blackwall", env=env)).decode()
+            info = json.loads(await docker("inspect", self.container))[0]
+            self.pid = info["State"]["Pid"]
+            self.image = info["Image"]
+            # BLACKWALL writes its startup message on stderr. Compose combines both streams.
+            logs = await docker(*prefix, "logs", "--no-color", "blackwall", env=env)
+            startup = re.search(rb"BLACKWALL listening on 127\.0\.0\.1:(\d+) \(Enforce\)", logs)
+            if not startup or not (await self.status()).get("soak_attribution"):
+                raise RuntimeError("expected loopback BLACKWALL with soak-attribution")
+            self.port = int(startup[1])
+            return
         command = [RELEASE / "examples/reflex_only"] if self.name == "reflex" else [RELEASE / "blackwall", "serve"]
         self.process = await asyncio.create_subprocess_exec(*command, path, self.sock, stderr=asyncio.subprocess.PIPE)
+        self.pid = self.process.pid
         stack.push_async_callback(self.shutdown)
         line = await asyncio.wait_for(self.process.stderr.readline(), timeout=5)
         startup = re.fullmatch(rb"BLACKWALL listening on 127\.0\.0\.1:(\d+) \(Enforce\)\n", line)
@@ -229,7 +265,16 @@ class Arm:
             raise RuntimeError(line)
         self.port = int(startup[1])
 
+    async def status(self):
+        if self.compose:
+            return json.loads(await docker("exec", self.container, "blackwall", "status",
+                                           "/run/blackwall/control.sock"))
+        return await snapshot(self.sock)
+
     async def shutdown(self):
+        if self.compose:
+            # The exit stack tears down both projects even on measurement failure.
+            return
         if self.process.returncode is None:
             self.process.terminate()
             try:
@@ -241,12 +286,12 @@ class Arm:
             raise RuntimeError(f"{self.name} exited with {self.process.returncode}")
 
     def sample(self, start):
-        row = process_sample(self.process.pid)
+        row = process_sample(self.pid)
         row["elapsed_s"] = round(CLOCK() - start, 6)
         self.resources.append(row)
 
     async def collect_events(self):
-        data = await snapshot(self.sock)
+        data = await self.status()
         records = data["event_graph"]
         by_id = {event["id"]: event for event in records}
         for event in records:
@@ -318,13 +363,15 @@ class Arm:
             "per_minute": [{group: rows[i].summarize() for group, rows in self.samples.items()}
                            for i in range(self.minutes)],
         }
+        if self.compose:
+            result["image"] = self.image
         if self.name == "cerebral":
             result.update(model_config=self.model, model_status=data["cerebral"], reviews=self.reviews,
                           soak_attribution=data.get("soak_attribution", False))
         return result
 
 
-async def run(minutes, cuda_pid=None):
+async def run(minutes, cuda_pid=None, compose=False):
     with tempfile.TemporaryDirectory(prefix="bw-soak-") as directory:
         async with contextlib.AsyncExitStack() as stack:
             if cuda_pid is not None:
@@ -333,7 +380,7 @@ async def run(minutes, cuda_pid=None):
                 if not (await gpu_memory()).get(cuda_pid):
                     raise RuntimeError("no CUDA allocation for llama-server on GPU 0")
             names = ("rules", "cerebral") if cuda_pid else ("reflex", "parallel")
-            arms = [Arm(name, Path(directory), minutes) for name in names]
+            arms = [Arm(name, Path(directory), minutes, compose) for name in names]
             model_samples = []
             for arm in arms:
                 await arm.launch(stack)
@@ -367,10 +414,13 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--minutes", type=int, choices=range(1, 61), default=30)
     parser.add_argument("--cuda-pid", type=int, help="compare current Reflex and Reflex + Cerebral using local llama-server on GPU 0")
+    parser.add_argument("--compose", action="store_true", help="run both BLACKWALL arms in test containers with --cuda-pid")
     args = parser.parse_args()
+    if args.compose and not args.cuda_pid:
+        parser.error("--compose requires --cuda-pid for the local GPU 0 model")
     if args.output.exists():
         parser.error("choose a new output path")
-    report = asyncio.run(run(args.minutes, args.cuda_pid))
+    report = asyncio.run(run(args.minutes, args.cuda_pid, args.compose))
     with args.output.open("x") as destination:
         json.dump(report, destination, separators=(",", ":"))
         destination.write("\n")

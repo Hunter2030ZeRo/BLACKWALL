@@ -1,0 +1,21 @@
+# Overlay for compose.yaml + compose.local.yaml. Only the model gets GPU access.
+services:
+  llm:
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:70e728349485052fab2736f1b0c168834557e599a118f7b549d4ad5427d8c3a1
+    entrypoint:
+      - /app/llama-server
+      - --device
+      - CUDA0
+      - --n-gpu-layers
+      - auto
+      - --fit
+      - "on"
+      - --fit-target
+      - "${BLACKWALL_GPU_HEADROOM_MIB:-1280}"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${BLACKWALL_GPU_ID:-0}"]
+              capabilities: [gpu]

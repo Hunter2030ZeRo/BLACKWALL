@@ -18,16 +18,21 @@ from test_loopback import ROOT, Upstream, request
 
 
 def deploy(args, stack, directory, port):
-    mode = "local" if args.local else "api"
+    local = args.local or args.cuda or args.cuda_direct
+    mode = "local" if local else "api"
     project = "bw-smoke-" + secrets.token_hex(6)
     prefix = ["docker", "compose", "-p", project, "-f", "compose.yaml", "-f", f"compose.{mode}.yaml"]
+    if args.cuda or args.cuda_direct:
+        prefix.extend(["-f", "compose.cuda.yaml"])
+        if args.cuda_direct:
+            prefix.extend(["-f", "compose.cuda.direct.yaml"])
     env = os.environ.copy()
     config = directory / "config.json"
-    example = "cerebral.json" if args.local else "external-api.json"
+    example = "cerebral.json" if local else "external-api.json"
     fixture = json.loads((ROOT / "examples" / example).read_text())
     fixture.update(listener="127.0.0.1:0", upstream=f"127.0.0.1:{port}")
     fixture["policy"].update(mode="enforce", per_peer={"per_second": 1, "burst": 1})
-    if args.local:
+    if local:
         env["BLACKWALL_CONFIG"] = str(config)
     else:
         env["BLACKWALL_API_CONFIG"] = str(config)
@@ -55,11 +60,23 @@ def deploy(args, stack, directory, port):
         return compose("exec", "-T", "blackwall", "blackwall", command,
                        "/run/blackwall/control.sock", *values)
 
-    expected = {"blackwall", "llm"} if args.local else {"blackwall"}
+    expected = {"blackwall", "llm"} if local else {"blackwall"}
     assert set(compose("config", "--services").splitlines()) == expected
     stack.callback(compose, "down", "--timeout", "10")
     compose("up", "--detach", "--no-build", "--wait", "--wait-timeout", "300")
     assert set(compose("ps", "--services", "--status", "running").splitlines()) == expected
+    if args.cuda or args.cuda_direct:
+        # A healthy HTTP server alone does not prove GPU offloading.
+        pid = subprocess.check_output(
+            ["docker", "inspect", "--format", "{{.State.Pid}}", compose("ps", "-q", "llm")],
+            text=True, timeout=10).strip()
+        gpu = "0" if args.cuda_direct else os.environ.get("BLACKWALL_GPU_ID") or "0"
+        allocations = subprocess.check_output(
+            ["nvidia-smi", "-i", gpu, "--query-compute-apps=pid,used_gpu_memory",
+             "--format=csv,noheader,nounits"], text=True, timeout=10)
+        if not re.search(rf"(?m)^{re.escape(pid)},\s*[1-9]\d*$", allocations):
+            raise RuntimeError(f"no CUDA allocation for the inference server on GPU {gpu}")
+        print(f"Verified CUDA allocation on GPU {gpu} for llama-server PID {pid}", flush=True)
     ready = re.search(r"BLACKWALL listening on 127\.0\.0\.1:(\d+)", compose("logs", "blackwall"))
     if not ready:
         raise RuntimeError("missing BLACKWALL listener")
@@ -81,7 +98,7 @@ def deploy(args, stack, directory, port):
                and event["caused_by"] == status["trigger"] for event in data["event_graph"])
     print(f"{mode}: {sorted(expected)}, {roles}, {status['review']['action']}, "
           f"{time.monotonic() - start:.1f}s", flush=True)
-    if args.local:
+    if local:
         compose("stop", "llm")
     with contextlib.closing(http.client.HTTPConnection("127.0.0.1", int(ready[1]), timeout=3)) as app:
         results = [request(app)[0] for _ in range(2)]
@@ -93,6 +110,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     choice = parser.add_mutually_exclusive_group()
     choice.add_argument("--local", action="store_true", help="load the configured GGUF with Compose")
+    choice.add_argument("--cuda", action="store_true", help="load the GGUF with NVIDIA GPU reservation")
+    choice.add_argument("--cuda-direct", action="store_true", help="use the Linux GPU 0 direct mapping")
     choice.add_argument("--live-api-port", type=int, help="independent loopback provider using BLACKWALL_API_KEY_FILE")
     args = parser.parse_args()
     with contextlib.ExitStack() as stack:

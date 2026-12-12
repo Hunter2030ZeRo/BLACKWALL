@@ -3,7 +3,8 @@ WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY src/ src/
 COPY crates/ crates/
-RUN cargo build --release --locked --bin blackwall
+ARG BLACKWALL_FEATURES=""
+RUN cargo build --release --locked --bin blackwall --features "$BLACKWALL_FEATURES"
 
 FROM ubuntu:24.04
 COPY --from=builder /build/target/release/blackwall /usr/local/bin/blackwall
