@@ -1,0 +1,287 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4070 Laptop GPU",
+  "driver": "620.85.02",
+  "ggml_cuda": "1.2.0-1.1",
+  "cuda_model_buffer_mib": 5784.19,
+  "server_timings": [
+    {
+      "slot": 0,
+      "task": 0,
+      "total_ms": 9107.55,
+      "tokens": 390
+    },
+    {
+      "slot": 2,
+      "task": 122,
+      "total_ms": 6963.1,
+      "tokens": 305
+    },
+    {
+      "slot": 0,
+      "task": 120,
+      "total_ms": 7302.8,
+      "tokens": 313
+    },
+    {
+      "slot": 1,
+      "task": 121,
+      "total_ms": 8417.46,
+      "tokens": 344
+    },
+    {
+      "slot": 0,
+      "task": 186,
+      "total_ms": 7228.02,
+      "tokens": 494
+    }
+  ],
+  "gpu_samples": [
+    {
+      "timestamp": "2026/12/12 09:24:53.869",
+      "utilization_percent": 0,
+      "used_mib": 6545,
+      "free_mib": 1316,
+      "temperature_c": 49.26,
+      "power_w": 4.64
+    },
+    {
+      "timestamp": "2026/12/12 09:24:54.877",
+      "utilization_percent": 100,
+      "used_mib": 6609,
+      "free_mib": 1252,
+      "temperature_c": 49.79,
+      "power_w": 6.45
+    },
+    {
+      "timestamp": "2026/12/12 09:24:55.877",
+      "utilization_percent": 91,
+      "used_mib": 6609,
+      "free_mib": 1252,
+      "temperature_c": 52.56,
+      "power_w": 22.22
+    },
+    {
+      "timestamp": "2026/12/12 09:24:56.879",
+      "utilization_percent": 74,
+      "used_mib": 6609,
+      "free_mib": 1252,
+      "temperature_c": 53.67,
+      "power_w": 25.57
+    },
+    {
+      "timestamp": "2026/12/12 09:24:57.880",
+      "utilization_percent": 32,
+      "used_mib": 6609,
+      "free_mib": 1252,
+      "temperature_c": 55.54,
+      "power_w": 30.59
+    },
+    {
+      "timestamp": "2026/12/12 09:24:58.880",
+      "utilization_percent": 31,
+      "used_mib": 6609,
+      "free_mib": 1252,
+      "temperature_c": 55.88,
+      "power_w": 33.51
+    },
+    {
+      "timestamp": "2026/12/12 09:24:59.881",
+      "utilization_percent": 33,
+      "used_mib": 6609,
+      "free_mib": 1252,
+      "temperature_c": 55.04,
+      "power_w": 31.38
+    },
+    {
+      "timestamp": "2026/12/12 09:25:00.882",
+      "utilization_percent": 26,
+      "used_mib": 6609,
+      "free_mib": 1252,
+      "temperature_c": 55.01,
+      "power_w": 27.74
+    },
+    {
+      "timestamp": "2026/12/12 09:25:01.883",
+      "utilization_percent": 35,
+      "used_mib": 6609,
+      "free_mib": 1252,
+      "temperature_c": 54.78,
+      "power_w": 25.65
+    },
+    {
+      "timestamp": "2026/12/12 09:25:02.884",
+      "utilization_percent": 35,
+      "used_mib": 6609,
+      "free_mib": 1252,
+      "temperature_c": 54.89,
+      "power_w": 24.55
+    },
+    {
+      "timestamp": "2026/12/12 09:25:03.884",
+      "utilization_percent": 72,
+      "used_mib": 6651,
+      "free_mib": 1210,
+      "temperature_c": 56.27,
+      "power_w": 27.17
+    },
+    {
+      "timestamp": "2026/12/12 09:25:04.885",
+      "utilization_percent": 36,
+      "used_mib": 6651,
+      "free_mib": 1210,
+      "temperature_c": 60.64,
+      "power_w": 28.16
+    },
+    {
+      "timestamp": "2026/12/12 09:25:05.886",
+      "utilization_percent": 75,
+      "used_mib": 6651,
+      "free_mib": 1210,
+      "temperature_c": 56.91,
+      "power_w": 28.33
+    },
+    {
+      "timestamp": "2026/12/12 09:25:06.886",
+      "utilization_percent": 0,
+      "used_mib": 6651,
+      "free_mib": 1210,
+      "temperature_c": 55.59,
+      "power_w": 24.35
+    },
+    {
+      "timestamp": "2026/12/12 09:25:07.888",
+      "utilization_percent": 21,
+      "used_mib": 6651,
+      "free_mib": 1210,
+      "temperature_c": 57.49,
+      "power_w": 30.3
+    },
+    {
+      "timestamp": "2026/12/12 09:25:08.889",
+      "utilization_percent": 25,
+      "used_mib": 6651,
+      "free_mib": 1210,
+      "temperature_c": 55.1,
+      "power_w": 21.26
+    },
+    {
+      "timestamp": "2026/12/12 09:25:09.890",
+      "utilization_percent": 27,
+      "used_mib": 6651,
+      "free_mib": 1210,
+      "temperature_c": 54.8,
+      "power_w": 18.49
+    },
+    {
+      "timestamp": "2026/12/12 09:25:10.891",
+      "utilization_percent": 44,
+      "used_mib": 6651,
+      "free_mib": 1210,
+      "temperature_c": 54.6,
+      "power_w": 15.59
+    },
+    {
+      "timestamp": "2026/12/12 09:25:11.891",
+      "utilization_percent": 42,
+      "used_mib": 6651,
+      "free_mib": 1210,
+      "temperature_c": 56.06,
+      "power_w": 20.19
+    },
+    {
+      "timestamp": "2026/12/12 09:25:12.892",
+      "utilization_percent": 78,
+      "used_mib": 6651,
+      "free_mib": 1210,
+      "temperature_c": 57.72,
+      "power_w": 25.12
+    },
+    {
+      "timestamp": "2026/12/12 09:25:13.893",
+      "utilization_percent": 87,
+      "used_mib": 6651,
+      "free_mib": 1210,
+      "temperature_c": 57.17,
+      "power_w": 24.24
+    },
+    {
+      "timestamp": "2026/12/12 09:25:14.893",
+      "utilization_percent": 33,
+      "used_mib": 6651,
+      "free_mib": 1210,
+      "temperature_c": 58.98,
+      "power_w": 29.52
+    },
+    {
+      "timestamp": "2026/12/12 09:25:15.894",
+      "utilization_percent": 34,
+      "used_mib": 6651,
+      "free_mib": 1210,
+      "temperature_c": 59.09,
+      "power_w": 35.53
+    },
+    {
+      "timestamp": "2026/12/12 09:25:16.894",
+      "utilization_percent": 33,
+      "used_mib": 6651,
+      "free_mib": 1210,
+      "temperature_c": 58.39,
+      "power_w": 29.74
+    },
+    {
+      "timestamp": "2026/12/12 09:25:17.895",
+      "utilization_percent": 33,
+      "used_mib": 6651,
+      "free_mib": 1210,
+      "temperature_c": 57.9,
+      "power_w": 28.87
+    },
+    {
+      "timestamp": "2026/12/12 09:25:18.896",
+      "utilization_percent": 35,
+      "used_mib": 6651,
+      "free_mib": 1210,
+      "temperature_c": 57.75,
+      "power_w": 26.99
+    }
+  ],
+  "cerebral": {
+    "model": "blackwall-local",
+    "generation": 1,
+    "allow_rate_limit": false,
+    "started": 1,
+    "skipped": 0,
+    "failed": 0,
+    "running": false,
+    "trigger": 1,
+    "last_ms": 24841,
+    "error": null,
+    "review": {
+      "findings": [
+        {
+          "role": "traffic",
+          "model": "blackwall-local",
+          "question": "What is the current traffic volume and pattern to protected_service_id asset_1, given that zero pressure samples were recorded in the last 10 seconds — is traffic absent or simply unsampled?",
+          "risk": "unclear",
+          "summary": "Zero pressure samples in the last 10 seconds do not confirm absent traffic; the traffic volume and pattern to asset_1 cannot be determined from the available data, as the absence of samples may reflect a sampling gap rather than a true lack of traffic."
+        },
+        {
+          "role": "dependencies",
+          "model": "blackwall-local",
+          "question": "Is asset_2 showing degraded integrity due to an upstream dependency failure, or is the degradation originating within asset_2 itself?",
+          "risk": "unclear",
+          "summary": "No upstream dependency data is available for asset_2, so the origin of its degraded integrity cannot be determined from the current incident facts."
+        },
+        {
+          "role": "collateral",
+          "model": "blackwall-local",
+          "question": "Are any other services or assets sharing infrastructure or dependency paths with asset_2 that may also be impacted by its degraded integrity state?",
+          "risk": "unclear",
+          "summary": "No data is available regarding other services or assets sharing infrastructure or dependency paths with asset_2, so collateral impact from its degraded integrity state cannot be determined."
+        }
+      ],
+      "action": "inspect",
+      "summary": "Asset_2 is flagged as degraded in integrity, but all three reports (traffic, dependencies, collateral) returned unclear risk due to missing data—zero pressure samples may reflect a sampling gap rather than absent traffic, the origin of asset_2's degradation is undetermined, and collateral impact cannot be assessed—warranting inspection to resolve these integrity and data-availability ambiguities before any further action."
+    }
+  }
+}
