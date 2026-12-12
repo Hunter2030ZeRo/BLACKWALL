@@ -206,6 +206,8 @@ CLI와 대시보드의 `cerebral`에는 현재 세대, 모델, 조사·건너뜀
 
 ## 구현 범위와 검증
 
+[ARTEX 하네스 조사](docs/artex-review.md)와 [Cerebral 방어 하네스 설계안](docs/cerebral-design.md)에 조사 이력, 사후 효과 검증, 향후 격리 워게임의 비교 기준을 정리했습니다. 설계안의 P0~P2는 제안 단계입니다.
+
 [Compose CUDA와 네이티브 30분 비교](benchmarks/2026-12-12-compose-cuda/README.md)에서 Compose의 과다 요청 차단율은 Reflex 단독 81.4483%, Cerebral 활성화 81.4566%였습니다. 정상 오탐은 각각 2건(0.001068%), 전체 p99는 639 µs와 633 µs였습니다. 두 실행의 llama.cpp 빌드가 달라 지연 차이의 원인은 분리하지 못했습니다.
 
 [공유 IP 개선 후 CUDA Qwen 30분 시험](benchmarks/2026-12-12-shared-ip/README.md)에서 두 조건 모두 공유 IP 정상 요청 14,400건 중 2건이 거부됐습니다. 모델 제안 54건 중 9건을 적용했습니다. 전체 과다 요청 차단율은 Reflex 단독 81.4523%, Cerebral 활성화 81.4481%였습니다.
