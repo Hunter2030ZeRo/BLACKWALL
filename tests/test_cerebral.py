@@ -13,9 +13,12 @@ from test_loopback import ctrl, request, service
 
 
 @contextlib.contextmanager
-def models(reply, timeout=4000):
+def models(reply, timeout=4000, *, bearer=None):
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
+            if bearer is not None and self.headers.get("Authorization") != "Bearer " + bearer:
+                self.send_error(401)
+                return
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             context = json.loads(body["messages"][1]["content"])
             content = json.dumps(reply(body, context))

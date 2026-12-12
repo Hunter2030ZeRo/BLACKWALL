@@ -1,0 +1,77 @@
+# Linux에서 BLACKWALL 배포하기
+
+저장소 루트에서 Docker Engine과 Docker Compose를 사용합니다. [기본 파일](../compose.yaml)에 용도별 파일을 **한 개만** 추가하세요. BLACKWALL은 호스트 네트워크를 사용하므로 원래 TCP 상대 주소를 보고 호스트의 루프백 업스트림과 통신할 수 있습니다. 호스트의 다른 로컬 서비스에도 접근할 수 있다는 점을 고려하세요.
+
+요청 수신 기본값은 `127.0.0.1:8080`, 업스트림은 `127.0.0.1:8081`입니다. 보호할 서비스는 별도로 실행합니다. 예제는 모두 관측 모드이며 원격 차단 권한은 꺼져 있습니다. 운영 전 `listener`, `upstream`, 에셋, 한도와 집행 모드를 확인하세요. `--wait`는 컨테이너 준비 상태를 확인합니다. 업스트림 응답이나 유료 API 호출을 자동 시험하지 않습니다.
+
+## 1. 모델 없이 관측
+
+```sh
+docker compose up --build -d --wait
+docker compose ps
+docker compose exec -T blackwall blackwall status /run/blackwall/control.sock
+docker compose down
+```
+
+[observe.json](../examples/observe.json)을 기본으로 사용합니다. 별도 파일을 쓰려면 `BLACKWALL_CONFIG`에 경로를 지정하세요. 이 옵션은 로컬 추론 모드에서도 기본 예제를 대체합니다. 모델이 필요한 경우 해당 파일에 `cerebral` 설정이 있어야 합니다.
+
+## 2. 로컬 모델 서버를 별도 컨테이너로 실행
+
+[로컬 구성](../compose.local.yaml)은 [cerebral.json](../examples/cerebral.json)과 다이제스트를 고정한 llama.cpp CPU 서버를 사용합니다. GGUF는 사용자가 준비하며 이미지에는 포함되지 않습니다. 모델 디렉터리와 그 안의 파일은 UID 65532가 읽을 수 있어야 합니다. 모델 파일을 나눠 받았으면 모든 조각을 같은 디렉터리에 두고 첫 파일을 선택합니다.
+
+```sh
+export BLACKWALL_MODEL_DIR=/srv/blackwall/models
+export BLACKWALL_MODEL_FILE=model.gguf
+docker compose -f compose.yaml -f compose.local.yaml up --build -d --wait --wait-timeout 300
+docker compose -f compose.yaml -f compose.local.yaml ps
+docker compose -f compose.yaml -f compose.local.yaml logs --tail 30 llm
+```
+
+- `BLACKWALL_MODEL_FILE`은 마운트 루트 기준 상대 경로입니다. Hugging Face 캐시에 마운트 밖을 가리키는 링크가 있으면 실제 파일을 별도 디렉터리에 준비합니다. 예를 들어 `cp -L --reflink=auto /path/to/snapshot/quant/*.gguf "$BLACKWALL_MODEL_DIR/"`로 복사할 수 있습니다. 복제 기능이 없는 파일 시스템에서는 실제 디스크 공간이 필요합니다.
+- 호스트 포트는 `127.0.0.1:18976`에만 게시합니다. Cerebral은 `http://127.0.0.1:18976/v1/chat/completions`로 모델 별칭 `blackwall-local`을 호출합니다. 이 서버에는 인증이 없으므로 신뢰하는 단일 호스트에서 사용하세요. 외부 공개용 서비스가 아닙니다.
+- 모델은 3개 슬롯과 총 6,144 토큰 컨텍스트, CPU 스레드 6개를 사용합니다. 모델 크기와 메모리에 맞게 조정하세요. `llm`이 늦게 뜨거나 중단돼도 BLACKWALL은 시작 및 요청 처리를 계속합니다. 이때 모델 호출은 실패할 수 있습니다.
+- 두 서비스의 상태를 확인한 뒤 종료하거나 다른 모드로 전환하려면 다음을 실행합니다.
+
+```sh
+docker compose -f compose.yaml -f compose.local.yaml down
+```
+
+## 3. 외부 API만 연결
+
+[API 구성](../compose.api.yaml)은 BLACKWALL만 실행합니다. [외부 공급자 예제](../examples/external-api.json)를 복사하고 `cerebral.planner.endpoint`와 `model`을 실제 공급자에 맞게 변경합니다. 예제의 `inference.example`은 자리표시자입니다. 원격은 HTTPS만 허용하며 API 유형과 출력 형식은 [공급자 설정](../README.md#공급자-선택과-교체)을 따릅니다.
+
+```sh
+install -d -m 0700 ./run/api
+cp examples/external-api.json ./run/api/config.json
+export BLACKWALL_API_CONFIG="$PWD/run/api/config.json"
+export BLACKWALL_API_KEY_FILE="$PWD/run/api/blackwall_api_key"
+```
+
+`BLACKWALL_API_KEY_FILE`이 가리키는 파일에 Bearer 토큰 값만 한 줄로 준비하세요. 파일은 최대 8 KiB입니다. 호스트의 비공개 디렉터리에 두고 컨테이너 UID 65532에 읽기 권한을 주세요. 예를 들어 Linux에서 아래처럼 파일 소유자와 권한을 지정할 수 있습니다. 키 값은 명령 인수, 환경 파일이나 JSON에 넣지 않습니다.
+
+```sh
+sudo install -o 65532 -g 65532 -m 0400 /path/to/private-token "$BLACKWALL_API_KEY_FILE"
+docker compose -f compose.yaml -f compose.api.yaml config --services
+docker compose -f compose.yaml -f compose.api.yaml up --build -d --wait
+docker compose -f compose.yaml -f compose.api.yaml exec -T blackwall blackwall status /run/blackwall/control.sock
+```
+
+`config --services`에는 `blackwall` 하나만 표시됩니다. Compose가 키를 `/run/secrets/blackwall_api_key`에 마운트하며 `api_key_secret`에는 이 파일 이름만 사용합니다. 허용 문자는 영문·숫자·밑줄·하이픈입니다. 키, 설정 파일 교체 후에는 같은 파일 조합으로 `up -d --force-recreate --wait`를 실행해 마운트와 인증 정보를 다시 읽으세요. 인증이 필요 없는 API는 기본 파일만 사용하고 `BLACKWALL_CONFIG`로 시크릿 참조가 없는 공급자 설정을 지정합니다.
+
+```sh
+docker compose -f compose.yaml -f compose.api.yaml down
+```
+
+## 운영과 검증
+
+같은 프로젝트에서 구성을 바꿀 때는 기존 파일 조합으로 먼저 `down`을 실행하세요. API 모드로 전환한 뒤 이전 로컬 서버가 남는 상황을 방지합니다. 서비스는 비루트로 실행하며 루트 파일 시스템은 읽기 전용입니다. 제어 소켓은 전용 0700 tmpfs를 사용합니다. 대시보드 토큰 등 추가 파일은 별도로 읽기 전용 마운트합니다.
+
+아래 [재현 시험](../tests/compose_smoke.py)은 임시 프로젝트와 루프백 업스트림을 만들고 정상 종료 시 제거합니다. 기본 시험은 인증을 검사하는 모의 API를 사용합니다. 로컬 시험은 위의 두 모델 환경 변수와 비어 있는 18976 포트가 필요하며 실제 GGUF를 로드합니다.
+
+```sh
+docker compose build blackwall
+python3 -B tests/compose_smoke.py
+python3 -B tests/compose_smoke.py --local
+```
+
+별도 루프백 서버로 실모델 API를 시험하려면 `blackwall-local` 별칭과 시험용 키로 Chat Completions 서버를 준비하고 `BLACKWALL_API_KEY_FILE`을 지정한 뒤 `python3 -B tests/compose_smoke.py --live-api-port 18987`을 실행합니다. 이 시험은 해당 포트로 키를 전송하므로 직접 시작한 서버와 임시 키만 사용하세요.

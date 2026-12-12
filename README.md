@@ -74,7 +74,25 @@ target/release/blackwall integrity ./run/control.sock 2 degraded
 - `event_graph`는 최근 이벤트의 순환 기록입니다. `previous_on_asset`은 같은 에셋의 이전 이벤트를, `caused_by`는 관측 → 제안 → 실행 결과의 관계를 나타냅니다. 시간은 프로세스가 시작된 뒤의 단조 시간(ms)입니다.
 - 상태와 이력은 프로세스 메모리에 보관합니다. 소켓은 소유자 전용 디렉터리에 바인딩되고 권한은 `0600`입니다. `SIGTERM`과 `SIGINT`에서 기존 HTTP 연결에 최대 2초를 주고 소켓 파일을 정리합니다.
 
-### Linux OCI 컨테이너 배포
+### Docker Compose 공식 배포
+
+Linux에서 [기본 Compose 파일](compose.yaml)을 사용합니다. [배포 가이드](docs/compose.md)에 모델과 키 준비, 모드 전환, 상태 확인, 실제 배포 시험 절차가 있습니다.
+
+| 구성 | 실행 서비스 | 사용 파일 |
+| --- | --- | --- |
+| 기본 관측 | `blackwall` | `compose.yaml` |
+| 로컬 GGUF 추론 | `blackwall`, `llm` | 기본 파일과 [compose.local.yaml](compose.local.yaml) |
+| 외부 API | `blackwall` | 기본 파일과 [compose.api.yaml](compose.api.yaml) |
+
+```sh
+docker compose up --build -d --wait
+docker compose exec -T blackwall blackwall status /run/blackwall/control.sock
+docker compose down
+```
+
+기본값은 루프백 `127.0.0.1:8080`에서 `127.0.0.1:8081`로 전달하는 관측 모드입니다. API 구성에는 모델 컨테이너, GGUF 파일, GPU가 필요하지 않습니다. 로컬 모드에서도 모델 준비나 복구를 기다리지 않고 Reflex가 요청을 처리합니다.
+
+### 단일 OCI 컨테이너 직접 실행
 
 전체 배포 단위는 [OCI 컨테이너](Dockerfile)입니다. Rust 프록시, Reflex, 정책, 그래프, Cerebral 클라이언트, 웹 대시보드와 CLI를 한 실행 파일로 빌드합니다. 호스트의 기존 서비스나 별도 모델 서버에 연결하며 이미지에는 모델 가중치와 API 키를 넣지 않습니다. HTTP·Unix 소켓, 파일 권한, SIGTERM·SIGHUP, Tokio·Rayon 스레드를 그대로 사용하기 위해 Linux 컨테이너를 선택했습니다. 전체 데몬의 WASM 이식에는 이 기능을 제공하는 호스트 연동이 필요합니다. 향후 독립적인 정책 계산을 이식할 때 WASM을 다시 평가할 수 있습니다.
 
@@ -134,7 +152,7 @@ python3 -B tests/live_model.py examples/cerebral.json
 ### 공급자 선택과 교체
 
 - `chat_completions`는 Chat Completions 호환 응답의 `choices[0].message.content`를, [Ollama](https://docs.ollama.com/api/chat)의 `ollama`는 `message.content`를 사용합니다. 각 프로필은 `format`으로 `schema`(기본), `json`, `prompt`를 지원합니다. 서버의 구조화 출력 지원에 맞춰 선택합니다. 세 방식 모두 수신 후 동일한 타입 검증을 거칩니다.
-- 모델별 인증은 `api_key_env`에 미리 데몬 환경에 넣어 둔 Bearer 키의 **변수 이름**을 적습니다. 원격 주소는 HTTPS로 제한합니다. 숫자 루프백에는 HTTP를 허용합니다. URL의 인증 정보·쿼리·프래그먼트는 거부하고 HTTP 리다이렉트와 환경 프록시는 사용하지 않습니다.
+- 모델별 Bearer 인증은 `api_key_env`에 환경 변수 이름을 지정하거나 `api_key_secret`에 `/run/secrets/` 아래의 파일 이름을 지정합니다. 두 옵션을 동시에 사용하면 설정 검증에 실패합니다. 원격 주소는 HTTPS로 제한합니다. 숫자 루프백에는 HTTP를 허용합니다. URL의 인증 정보·쿼리·프래그먼트는 거부하고 HTTP 리다이렉트와 환경 프록시는 사용하지 않습니다.
 - `cerebral.workers`에 역할별 프로필을 지정하면 해당 역할의 API와 모델을 별도로 선택할 수 있습니다. 생략한 역할은 플래너 프로필을 따릅니다. 다음은 `cerebral` 안에 추가할 예시입니다.
 
 ```json

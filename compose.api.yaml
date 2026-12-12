@@ -1,0 +1,15 @@
+services:
+  blackwall:
+    volumes:
+      - type: bind
+        source: ${BLACKWALL_API_CONFIG:?Set BLACKWALL_API_CONFIG to your external provider configuration}
+        target: /etc/blackwall/config.json
+        read_only: true
+        bind:
+          create_host_path: false
+    secrets:
+      - blackwall_api_key
+
+secrets:
+  blackwall_api_key:
+    file: ${BLACKWALL_API_KEY_FILE:?Set BLACKWALL_API_KEY_FILE to a private bearer token file}

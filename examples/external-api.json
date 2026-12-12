@@ -1,0 +1,47 @@
+{
+  "listener": "127.0.0.1:8080",
+  "upstream": "127.0.0.1:8081",
+  "protected_asset": 1,
+  "assets": [
+    {
+      "id": 1,
+      "name": "web",
+      "kind": "service"
+    },
+    {
+      "id": 2,
+      "name": "database",
+      "kind": "dependency",
+      "critical": true
+    }
+  ],
+  "dependencies": [
+    {
+      "source": 1,
+      "target": 2
+    }
+  ],
+  "policy": {
+    "mode": "observe",
+    "per_peer": {
+      "per_second": 30,
+      "burst": 60
+    },
+    "overflow": {
+      "per_second": 500,
+      "burst": 1000
+    }
+  },
+  "cerebral": {
+    "planner": {
+      "api": "chat_completions",
+      "endpoint": "https://inference.example/v1/chat/completions",
+      "model": "replace-with-provider-model",
+      "format": "schema",
+      "api_key_secret": "blackwall_api_key"
+    },
+    "interval_ms": 30000,
+    "timeout_ms": 240000,
+    "allow_rate_limit": false
+  }
+}

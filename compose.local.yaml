@@ -1,0 +1,53 @@
+services:
+  blackwall:
+    volumes:
+      - type: bind
+        source: ${BLACKWALL_CONFIG:-./examples/cerebral.json}
+        target: /etc/blackwall/config.json
+        read_only: true
+        bind:
+          create_host_path: false
+
+  llm:
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:9abaead7ab047ce5b15d20277e42436f0b6298323c2cd1bedf8732c7dda8226c
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:18976:8080"
+    volumes:
+      - type: bind
+        source: ${BLACKWALL_MODEL_DIR:?Set BLACKWALL_MODEL_DIR to a local model directory}
+        target: /models
+        read_only: true
+        bind:
+          create_host_path: false
+    command:
+      - --model
+      - /models/${BLACKWALL_MODEL_FILE:?Set BLACKWALL_MODEL_FILE relative to BLACKWALL_MODEL_DIR}
+      - --alias
+      - blackwall-local
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --no-webui
+      - --no-warmup
+      - --parallel
+      - "3"
+      - --threads
+      - "6"
+      - --ctx-size
+      - "6144"
+      - --temp
+      - "0"
+      - --reasoning
+      - "off"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 4s
+      start_period: 3m
+      retries: 6

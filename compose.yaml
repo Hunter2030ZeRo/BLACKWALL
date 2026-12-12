@@ -1,0 +1,25 @@
+services:
+  blackwall:
+    build: .
+    image: blackwall:local
+    pull_policy: never
+    network_mode: host
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    tmpfs:
+      - /run/blackwall:rw,noexec,nosuid,nodev,mode=0700,uid=65532,gid=65532
+    volumes:
+      - type: bind
+        source: ${BLACKWALL_CONFIG:-./examples/observe.json}
+        target: /etc/blackwall/config.json
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD-SHELL", "blackwall status /run/blackwall/control.sock > /dev/null"]
+      interval: 10s
+      timeout: 5s
+      start_period: 5s
+      retries: 3

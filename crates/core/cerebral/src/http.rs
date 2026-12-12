@@ -28,6 +28,8 @@ struct Profile {
     #[serde(default)]
     api_key_env: Option<String>,
     #[serde(default)]
+    api_key_secret: Option<String>,
+    #[serde(default)]
     format: Format,
 }
 
@@ -82,6 +84,29 @@ impl Config {
     }
 }
 
+// A profile names one explicitly mounted Compose secret, never an arbitrary path.
+fn read_secret(name: &str) -> Result<String, &'static str> {
+    use std::io::Read;
+
+    if name.is_empty()
+        || name.len() > 128
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    {
+        return Err("invalid inference secret name");
+    }
+    let mut value = String::new();
+    std::fs::File::open(std::path::Path::new("/run/secrets").join(name))
+        .and_then(|file| file.take(8193).read_to_string(&mut value))
+        .map_err(|_| "cannot read inference secret")?;
+    if value.len() > 8192 {
+        return Err("inference secret exceeds 8 KiB");
+    }
+    value.truncate(value.trim_end_matches(['\r', '\n']).len());
+    Ok(value)
+}
+
 impl Profile {
     fn connect(self, client: &Client) -> Result<Backend, &'static str> {
         let url = &self.endpoint;
@@ -106,12 +131,21 @@ impl Profile {
         {
             return Err("invalid inference model name");
         }
-        let auth = if let Some(key) = &self.api_key_env {
-            if key.is_empty() || !key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
-                return Err("invalid key environment name");
+        let secret = match (&self.api_key_env, &self.api_key_secret) {
+            (Some(_), Some(_)) => return Err("choose either api_key_env or api_key_secret"),
+            (Some(key), None) => {
+                if key.is_empty() || !key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
+                    return Err("invalid key environment name");
+                }
+                Some(
+                    std::env::var(key)
+                        .map_err(|_| "missing inference API key environment variable")?,
+                )
             }
-            let secret =
-                std::env::var(key).map_err(|_| "missing inference API key environment variable")?;
+            (None, Some(name)) => Some(read_secret(name)?),
+            (None, None) => None,
+        };
+        let auth = if let Some(secret) = secret {
             if secret.trim().is_empty() {
                 return Err("empty inference API key");
             }
@@ -197,5 +231,29 @@ fn request_error(error: reqwest::Error) -> Failure {
         Failure::Timeout
     } else {
         Failure::Unavailable
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn secret_names_cannot_select_host_paths_or_override_an_environment_key() {
+        for name in ["", "..", "/etc/shadow", "a/b", "x\ny"] {
+            assert_eq!(
+                read_secret(name).unwrap_err(),
+                "invalid inference secret name"
+            );
+        }
+        let profile: Profile = serde_json::from_value(json!({
+            "api": "chat_completions", "endpoint": "https://inference.example/v1/chat/completions",
+            "model": "test", "api_key_env": "TEST_KEY", "api_key_secret": "test_key"
+        }))
+        .unwrap();
+        assert!(matches!(
+            profile.connect(&Client::new()),
+            Err("choose either api_key_env or api_key_secret")
+        ));
     }
 }
