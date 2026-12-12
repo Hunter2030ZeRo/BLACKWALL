@@ -1,6 +1,6 @@
 import unittest
 
-from session_compare import changes, compare, compare_requests
+from session_compare import changes, compare, compare_requests, verify_impacts
 from session_summary import summarize_requests
 
 
@@ -19,6 +19,21 @@ class SessionComparison(unittest.TestCase):
         for key in meta:
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
                 compare({"meta": meta}, {"meta": {**meta, key: "different"}})
+
+    def test_reconcile_per_episode_decisions(self):
+        counts = dict(initial_rejected=1, review_rejected=2, policy_rejected=3)
+        row = dict(episode=1, opened_ms=100, review_ms=102, installed_ms=5500, until_ms=60100,
+                   narrowed_ms=500, scoped=False, scope_revoked_ms=None,
+                   effect=dict(blocked=6, narrowed=True, other_grants=2), **counts)
+        attempt = dict(route=0, episode=1, started_ms=202, elapsed_ms=5298, impact=row,
+                       outcome=dict(result="session_guarded"))
+        seq = dict(episodes=1, effect_reviews=4, extensions=1, narrowed=1,
+                   scoped_episodes=0, scope_revoked=0, **counts)
+        state = dict(sequences=[seq], cerebral=dict(attempts=[attempt]))
+        self.assertEqual(verify_impacts(state)["queue_mean_ms"], 100)
+        row["effect"]["blocked"] -= 1
+        with self.assertRaisesRegex(ValueError, "episode block mismatch"):
+            verify_impacts(state)
 
     def test_missing_gpu_sample_is_not_zero(self):
         data = changes({"vram_mean_mib": None}, {"vram_mean_mib": 30}, ["vram_mean_mib"])
