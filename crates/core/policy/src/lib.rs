@@ -148,11 +148,26 @@ impl Policy {
         })
     }
 
+    /// The operator sets the maximum duration before a report arrives.
+    pub fn permits_hold(
+        self,
+        report: blackwall_event::SecurityReport,
+        configured_ms: Option<u64>,
+        at_ms: u64,
+    ) -> bool {
+        self.reject_excess()
+            && !self.critical
+            && report.finding != blackwall_event::Finding::Clear
+            && configured_ms.is_some_and(|ms| {
+                (6000..=60000).contains(&ms) && at_ms.checked_add(ms) == Some(report.expires_ms)
+            })
+    }
+
     pub fn decide(self, action: Action, has_peer: bool) -> Decision {
         match action {
             Action::Observe | Action::Inspect => Decision::Allow,
             Action::RateLimit if has_peer && self.rules.agent_limit.is_some() => Decision::Allow,
-            Action::GuardRoute | Action::RateLimit => Decision::Deny,
+            Action::HoldRoute | Action::GuardRoute | Action::RateLimit => Decision::Deny,
             Action::Block | Action::Isolate if self.critical => Decision::Deny,
             Action::Block | Action::Isolate | Action::Restore => Decision::RequireApproval,
         }

@@ -7,10 +7,11 @@ use std::time::Instant;
 
 use crate::{model, notice};
 use blackwall_event::{AssetId, IntegritySource, Signal, SignalKind, SystemIntegrity};
+use blackwall_event::{ContractViolation, Finding, SecurityReport};
 use blackwall_graph::{EventId, EventKind, Execution, Rationale, StateGraph};
 use blackwall_policy::{Action, Decision, Policy, Rules};
-use blackwall_reflex::Agent;
 use blackwall_reflex::{AccessGuard, Admission, Flow, GuardStats, Install, LeaseResult, Reflex};
+use blackwall_reflex::{Agent, RouteSecurity};
 use serde::Serialize;
 use tokio::sync::{mpsc, oneshot};
 
@@ -42,6 +43,7 @@ pub(crate) struct Proposal {
 struct FastPath {
     reflex: Reflex,
     guards: Vec<AccessGuard>,
+    security: Vec<RouteSecurity>,
     upstream: SystemIntegrity,
     reported: SystemIntegrity,
 }
@@ -98,6 +100,7 @@ impl Engine {
             epoch: Instant::now(),
             fast: Mutex::new(FastPath {
                 reflex,
+                security: vec![RouteSecurity::default(); routes.len()],
                 guards: routes.iter().map(|_| AccessGuard::default()).collect(),
                 upstream: SystemIntegrity::Unknown,
                 reported: SystemIntegrity::Unknown,
@@ -121,6 +124,72 @@ impl Engine {
             .map(|i| i as u8)
     }
 
+    pub fn route_config(&self, route: u8) -> &crate::config::AccessRoute {
+        &self.routes[route as usize]
+    }
+
+    pub fn violation(&self, event: ContractViolation) {
+        let mut fast = self.fast.lock().expect("fast path lock");
+        let now = self.now();
+        if fast.security[event.route as usize].sample(event, now) {
+            self.emit(Message::Signal(Signal {
+                asset: self.asset,
+                at_ms: now,
+                kind: SignalKind::Contract(event),
+            }));
+        }
+        if event.blocked && !event.response {
+            self.rejected.fetch_add(1, Relaxed);
+        }
+    }
+
+    pub fn report(&self, route: u8, finding: Finding) -> Result<(), &'static str> {
+        let duration = self
+            .routes
+            .get(route as usize)
+            .and_then(|r| r.containment_ms)
+            .ok_or("security reports require a route with containment_ms")?;
+        let mut fast = self.fast.lock().expect("fast path lock");
+        let now = self.now();
+        // Even a saturated audit queue must never prevent containment or release.
+        if let Some(report) = fast.security[route as usize].update(
+            route,
+            finding,
+            now,
+            duration,
+            self.policy.reject_excess(),
+        ) {
+            self.emit(Message::Signal(Signal {
+                asset: self.asset,
+                at_ms: now,
+                kind: SignalKind::Security(report),
+            }));
+        }
+        Ok(())
+    }
+
+    pub fn current_report(&self, report: SecurityReport) -> bool {
+        self.fast.lock().expect("fast path lock").security[report.route as usize]
+            .current(report, self.now())
+    }
+
+    fn extend(&self, report: SecurityReport) -> (u64, Execution) {
+        let mut fast = self.fast.lock().expect("fast path lock");
+        let now = self.now();
+        let result = if fast.upstream.impaired() {
+            Execution::ImpairedUpstream
+        } else if fast.security[report.route as usize].extend(report, now) {
+            Execution::RouteHeld {
+                route: report.route,
+                revision: report.revision,
+                until_ms: report.expires_ms,
+            }
+        } else {
+            Execution::StaleEvidence
+        };
+        (now, result)
+    }
+
     #[cfg(test)]
     fn admit(&self, peer: IpAddr, flow: &mut Flow) -> Admission {
         self.admit_route(peer, flow, None)
@@ -130,7 +199,15 @@ impl Engine {
         let mut fast = self.fast.lock().expect("fast path lock");
         let now = self.now();
         // Route-local rejections must not drain credit from unrelated requests.
-        let admission = if self.policy.reject_excess()
+        let admission = if let Some(i) = route
+            && fast.security[i as usize].reject(now)
+        {
+            Admission {
+                rejected: true,
+                held: true,
+                ..Admission::default()
+            }
+        } else if self.policy.reject_excess()
             && let Some(i) = route
             && fast.guards[i as usize].reject(peer.to_canonical(), now)
         {
@@ -178,6 +255,9 @@ impl Engine {
         let mut fast = self.fast.lock().expect("fast path lock");
         fast.upstream = status;
         if status.impaired() {
+            for route in &mut fast.security {
+                route.revoke_extension();
+            }
             for guard in &mut fast.guards {
                 guard.revoke(self.now());
             }
@@ -215,6 +295,9 @@ impl Engine {
 
     fn revoke_guards(&self) {
         let mut fast = self.fast.lock().expect("fast path lock");
+        for route in &mut fast.security {
+            route.revoke_extension();
+        }
         for guard in &mut fast.guards {
             guard.revoke(self.now());
         }
@@ -400,7 +483,7 @@ pub(crate) fn spawn(
                         if let Some(controller) = &mut cerebral
                             && let Some(rec) = controller.complete(&graph, *result, engine.now())
                         {
-                            let outcome = propose(&engine, &mut graph, rec, signal, trigger, &proposals, controller.guard_basis());
+                            let outcome = propose(&engine, &mut graph, rec, signal, trigger, &proposals, Some(controller));
                             controller.record_outcome(outcome);
                         }
                         if let Some(controller) = &mut cerebral {
@@ -433,6 +516,7 @@ pub(crate) fn spawn(
                             metrics: Metrics,
                             agent_notice: notice::Snapshot,
                             access_guards: Vec<GuardStats>,
+                            route_security: Vec<RouteSecurity>,
                             agents: &'a [blackwall_reflex::AgentStatus],
                             cerebral: Option<&'a model::Status>,
                             activity: Vec<ActivityPoint>,
@@ -448,6 +532,7 @@ pub(crate) fn spawn(
                                 metrics: engine.metrics(),
                                 agent_notice: engine.notices.snapshot(),
                                 access_guards: engine.guards(),
+                                route_security: engine.fast.lock().expect("fast path lock").security.clone(),
                                 agents: agent.workers(),
                                 cerebral: cerebral.as_ref().map(|c| &c.status),
                                 activity: engine
@@ -497,7 +582,7 @@ fn propose(
     signal: Signal,
     trigger: EventId,
     proposals: &mpsc::Sender<Proposal>,
-    basis: Option<blackwall_policy::Basis>,
+    controller: Option<&model::Controller>,
 ) -> Option<Execution> {
     let matching_peer = matches!(signal.kind, SignalKind::Pressure(p)
         if p.peer.is_some() && p.peer == recommendation.peer);
@@ -511,7 +596,27 @@ fn propose(
     {
         decision = Decision::Deny;
     }
-    let plan = match (signal.kind, basis) {
+    let hold = match signal.kind {
+        SignalKind::Security(report)
+            if recommendation.action == Action::HoldRoute
+                && matches!(recommendation.rationale, Rationale::ModelReview)
+                && controller.is_some_and(model::Controller::supports_hold)
+                && signal.asset == engine.asset
+                && graph.impaired_asset(signal.asset).is_none()
+                && engine.policy.permits_hold(
+                    report,
+                    engine.route_config(report.route).containment_ms,
+                    signal.at_ms,
+                ) =>
+        {
+            Some(report)
+        }
+        _ => None,
+    };
+    let plan = match (
+        signal.kind,
+        controller.and_then(model::Controller::guard_basis),
+    ) {
         (SignalKind::Access(w), Some(basis))
             if recommendation.action == Action::GuardRoute
                 && matches!(recommendation.rationale, Rationale::ModelReview)
@@ -523,7 +628,7 @@ fn propose(
         }
         _ => None,
     };
-    if plan.is_some() {
+    if plan.is_some() || hold.is_some() {
         decision = Decision::Allow;
     }
     let kind = EventKind::Recommendation {
@@ -531,6 +636,16 @@ fn propose(
         decision,
     };
     let event = graph.append(signal.asset, engine.now(), Some(trigger), kind)?;
+    if let Some(report) = hold {
+        let (at, outcome) = engine.extend(report);
+        graph.append(
+            signal.asset,
+            at,
+            Some(event),
+            EventKind::Execution { outcome },
+        );
+        return Some(outcome);
+    }
     if let Some(plan) = plan {
         let (at, outcome) = engine.guard(signal, plan);
         graph.append(
@@ -630,6 +745,9 @@ mod tests {
                     vec![crate::config::AccessRoute {
                         method: "GET".into(),
                         path: "/fixture".into(),
+                        containment_ms: None,
+                        request: None,
+                        response: None,
                     }],
                 );
                 let peer = |n| IpAddr::V4(Ipv4Addr::new(192, 0, 2, n));

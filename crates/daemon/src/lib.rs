@@ -31,6 +31,12 @@ pub fn status(socket: &Path) -> Result<Vec<u8>> {
     control::request(socket, control::Command::Status)
 }
 
+pub fn report_security(socket: &Path, route: u8, finding: &str) -> Result<()> {
+    let finding = serde_json::from_value(serde_json::Value::String(finding.to_owned()))?;
+    control::request(socket, control::Command::Security { route, finding })?;
+    Ok(())
+}
+
 pub fn record_integrity(socket: &Path, asset: u32, integrity: SystemIntegrity) -> Result<()> {
     control::request(
         socket,

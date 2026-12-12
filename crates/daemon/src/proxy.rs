@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use blackwall_event::SystemIntegrity;
+use blackwall_event::{ContractViolation, SystemIntegrity, Violation};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, combinators::UnsyncBoxBody};
 use hyper::body::{Body, Frame, Incoming, SizeHint};
@@ -75,7 +75,7 @@ impl Proxy {
         &self,
         peer: IpAddr,
         flow: &Mutex<Flow>,
-        request: Request<Incoming>,
+        mut request: Request<Incoming>,
     ) -> Response<ProxyBody> {
         let uri = request.uri();
         if request.method() == Method::CONNECT || request.headers().contains_key(UPGRADE) {
@@ -88,9 +88,42 @@ impl Proxy {
             return reply(StatusCode::BAD_REQUEST, "An origin-form path is required\n");
         }
         let route = self.engine.route(request.method().as_str(), uri.path());
+        // Validate the headers that will actually reach the next hop.
+        strip_hop_headers(request.headers_mut());
+        if let Some(route) = route
+            && let Some(contract) = &self.engine.route_config(route).request
+            && let Some(violation) = check(
+                contract,
+                request.headers(),
+                request.body().size_hint().exact(),
+            )
+        {
+            let blocked = self.engine.policy.reject_excess();
+            self.engine.violation(ContractViolation {
+                route,
+                response: false,
+                violation,
+                blocked,
+            });
+            if blocked {
+                let status = match violation {
+                    Violation::MediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                    Violation::UnknownLength => StatusCode::LENGTH_REQUIRED,
+                    Violation::Size => StatusCode::PAYLOAD_TOO_LARGE,
+                };
+                return early_denial(&request, status, "Request outside service contract\n");
+            }
+        }
         let admission =
             self.engine
                 .admit_route(peer, &mut flow.lock().expect("connection flow"), route);
+        if admission.held {
+            return early_denial(
+                &request,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Temporarily unavailable\n",
+            );
+        }
         let hint =
             self.engine
                 .notices
@@ -146,7 +179,6 @@ impl Proxy {
         );
         parts.uri = Uri::from_parts(upstream).expect("validated origin path and fixed upstream");
         parts.version = Version::HTTP_11;
-        strip_hop_headers(&mut parts.headers);
         parts.headers.remove(EXPECT);
         let forwarded: Vec<_> = parts
             .headers
@@ -185,6 +217,26 @@ impl Proxy {
                 let (mut parts, body) = response.into_parts();
                 strip_hop_headers(&mut parts.headers);
                 parts.headers.remove(notice::HEADER);
+                if let Some(route) = route
+                    && let Some(contract) = &self.engine.route_config(route).response
+                    && !matches!(
+                        parts.status,
+                        StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED
+                    )
+                    && let Some(violation) =
+                        check(contract, &parts.headers, body.size_hint().exact())
+                {
+                    let blocked = self.engine.policy.reject_excess();
+                    self.engine.violation(ContractViolation {
+                        route,
+                        response: true,
+                        violation,
+                        blocked,
+                    });
+                    if blocked {
+                        return reply(StatusCode::BAD_GATEWAY, "Invalid upstream response\n");
+                    }
+                }
                 if let Some(evidence) = hint
                     && matches!(
                         parts.status,
@@ -275,11 +327,52 @@ pub(crate) async fn serve(
     Ok(())
 }
 
+fn check(
+    contract: &crate::config::Contract,
+    headers: &HeaderMap,
+    length: Option<u64>,
+) -> Option<Violation> {
+    if let Some(limit) = contract.max_bytes {
+        match length {
+            None => return Some(Violation::UnknownLength),
+            Some(n) if n > limit => return Some(Violation::Size),
+            _ => {}
+        }
+    }
+    if let Some(expected) = &contract.media_type {
+        let mut values = headers.get_all(CONTENT_TYPE).iter();
+        let actual = values
+            .next()
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.split(';').next())
+            .map(str::trim);
+        if values.next().is_some() || !actual.is_some_and(|s| s.eq_ignore_ascii_case(expected)) {
+            return Some(Violation::MediaType);
+        }
+    }
+    None
+}
+
 fn recoverable_accept(error: &io::Error) -> bool {
     matches!(
         error.kind(),
         io::ErrorKind::ConnectionAborted | io::ErrorKind::Interrupted
     ) || matches!(error.raw_os_error(), Some(23 | 24)) // Linux ENFILE and EMFILE
+}
+
+fn early_denial(
+    request: &Request<Incoming>,
+    status: StatusCode,
+    message: &'static str,
+) -> Response<ProxyBody> {
+    let mut response = reply(status, message);
+    // Do not buffer a denied upload or promise reuse of an unread HTTP/1 body.
+    if !request.body().is_end_stream() {
+        response
+            .headers_mut()
+            .insert(CONNECTION, HeaderValue::from_static("close"));
+    }
+    response
 }
 
 fn reply(status: StatusCode, message: &'static str) -> Response<ProxyBody> {

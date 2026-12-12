@@ -13,6 +13,7 @@ pub struct Settings {
     coordinator: Coordinator,
     interval_ms: u64,
     allow_rate_limit: bool,
+    allow_containment: bool,
     review_pressure: bool,
 }
 
@@ -21,6 +22,7 @@ impl Settings {
         Ok(Self {
             interval_ms: config.interval_ms,
             allow_rate_limit: config.allow_rate_limit,
+            allow_containment: config.allow_containment,
             review_pressure: config.review_pressure,
             coordinator: config.build()?,
         })
@@ -58,11 +60,23 @@ struct Pending {
     trigger: EventId,
 }
 
+impl Pending {
+    fn priority(&self) -> u8 {
+        match self.signal.kind {
+            SignalKind::Security(_) => 3,
+            SignalKind::Integrity { .. } => 2,
+            SignalKind::Access(_) => 1,
+            _ => 0,
+        }
+    }
+}
+
 #[derive(Serialize)]
 pub struct Status {
     model: String,
     generation: u64,
     allow_rate_limit: bool,
+    allow_containment: bool,
     review_pressure: bool,
     started: u64,
     skipped: u64,
@@ -103,6 +117,7 @@ impl Controller {
                 model: settings.coordinator.model().to_owned(),
                 generation,
                 allow_rate_limit: settings.allow_rate_limit,
+                allow_containment: settings.allow_containment,
                 review_pressure: settings.review_pressure,
                 started: 0,
                 skipped: 0,
@@ -140,6 +155,17 @@ impl Controller {
         trigger: EventId,
     ) {
         match signal.kind {
+            SignalKind::Contract(v) if !v.response => {
+                self.status.reflex_only += 1;
+                return;
+            }
+            SignalKind::Security(r) if r.finding == blackwall_event::Finding::Clear => {
+                self.pending.retain(
+                    |p| !matches!(p.signal.kind, SignalKind::Security(s) if s.route == r.route),
+                );
+                self.status.pending = self.pending.len();
+                return;
+            }
             SignalKind::Pressure(_) => {
                 if !self.settings.review_pressure {
                     self.status.reflex_only += 1;
@@ -166,6 +192,8 @@ impl Controller {
             .pending
             .iter_mut()
             .find(|p| match (p.signal.kind, signal.kind) {
+                (SignalKind::Security(a), SignalKind::Security(b)) => a.route == b.route,
+                (SignalKind::Contract(a), SignalKind::Contract(b)) => a.route == b.route,
                 (SignalKind::Access(a), SignalKind::Access(b)) => a.route == b.route,
                 (SignalKind::Integrity { .. }, SignalKind::Integrity { .. }) => {
                     p.signal.asset == signal.asset
@@ -178,12 +206,19 @@ impl Controller {
         } else {
             if self.pending.len() == MAX_PENDING {
                 self.status.dropped += 1;
-                if matches!(signal.kind, SignalKind::Access(_)) {
+                if self
+                    .pending
+                    .back()
+                    .is_some_and(|p| p.priority() >= new.priority())
+                {
                     return;
                 }
                 self.pending.pop_back();
             }
-            self.pending.push_back(new);
+            let pos = self
+                .pending
+                .partition_point(|p| p.priority() >= new.priority());
+            self.pending.insert(pos, new);
         }
         self.dispatch(graph, engine);
     }
@@ -216,6 +251,8 @@ impl Controller {
         while let Some(Pending { signal, trigger }) = self.pending.pop_front() {
             self.status.pending = self.pending.len();
             let eligible = match signal.kind {
+                SignalKind::Security(r) => engine.current_report(r),
+                SignalKind::Contract(_) => now.saturating_sub(signal.at_ms) <= 5000,
                 SignalKind::Access(w) => {
                     now.saturating_sub(signal.at_ms) <= 2000 && !engine.guard_active(w.route)
                 }
@@ -239,7 +276,24 @@ impl Controller {
         if let SignalKind::Access(w) = signal.kind {
             incident.prior = Some(engine.route_history(w.route));
         }
-        if self.settings.allow_rate_limit {
+        if let SignalKind::Security(r) = signal.kind
+            && self.settings.allow_containment
+            && engine.policy.permits_hold(
+                r,
+                engine.route_config(r.route).containment_ms,
+                signal.at_ms,
+            )
+            && graph.impaired_asset(signal.asset).is_none()
+            && started_ms < r.expires_ms
+        {
+            incident.hold_remaining_ms = Some(r.expires_ms - started_ms);
+        }
+        if self.settings.allow_rate_limit
+            && !matches!(
+                signal.kind,
+                SignalKind::Contract(_) | SignalKind::Security(_)
+            )
+        {
             incident.temporary_limit = engine.policy.rules().agent_limit;
         }
         let repeated = incident.repeated_peer();
@@ -269,6 +323,15 @@ impl Controller {
                 let _ = tx.send(Message::Reviewed(Box::new(completed))).await;
             }
         });
+    }
+
+    pub fn supports_hold(&self) -> bool {
+        self.settings.allow_containment
+            && self
+                .status
+                .review
+                .as_ref()
+                .is_some_and(Review::supports_hold)
     }
 
     pub fn guard_basis(&self) -> Option<blackwall_policy::Basis> {
@@ -304,9 +367,11 @@ impl Controller {
         }
         status.running = false;
         status.last_ms = Some(now);
-        let access = match finished.signal.kind {
-            SignalKind::Access(w) => Some(w),
-            _ => None,
+        let (route, episode) = match finished.signal.kind {
+            SignalKind::Access(w) => (Some(w.route), Some(w.episode)),
+            SignalKind::Security(r) => (Some(r.route), Some(r.revision)),
+            SignalKind::Contract(v) => (Some(v.route), None),
+            _ => (None, None),
         };
         if status.attempts.len() >= HISTORY {
             status.attempts.pop_front();
@@ -315,8 +380,8 @@ impl Controller {
             trigger: finished.trigger,
             started_ms: finished.started_ms,
             elapsed_ms: now.saturating_sub(finished.started_ms),
-            route: access.map(|w| w.route),
-            episode: access.map(|w| w.episode),
+            route,
+            episode,
             action: finished.result.as_ref().ok().map(|r| r.action),
             basis: finished.result.as_ref().ok().and_then(|r| r.basis),
             failure: finished.result.as_ref().err().copied(),

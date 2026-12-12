@@ -41,7 +41,16 @@ class Upstream(http.server.BaseHTTPRequestHandler):
                 hop=self.headers.get("X-Hop"),
             )
         ).encode()
-        if self.path == "/denied":
+        if self.path.startswith("/private"):
+            self.send_response(200)
+            self.send_header("Content-Type", "Application/JSON; charset=utf-8")
+            self.send_header("X-Private", "private-marker")
+            if self.path == "/private/chunked":
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                self.wfile.write(b"3\r\nabc\r\n0\r\n\r\n")
+                return
+        elif self.path == "/denied":
             body = b"upstream denial"
             self.send_response(401)
             self.send_header("WWW-Authenticate", 'Basic realm="demo"')

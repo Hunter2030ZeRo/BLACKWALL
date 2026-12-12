@@ -24,6 +24,10 @@ const MAX_RESPONSE: u64 = 8 * 1024 * 1024;
 #[serde(tag = "command", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Command {
     Status,
+    Security {
+        route: u8,
+        finding: blackwall_event::Finding,
+    },
     Integrity {
         asset: AssetId,
         integrity: SystemIntegrity,
@@ -110,6 +114,10 @@ async fn handle(
         .strip_suffix(b"\n")
         .and_then(|line| serde_json::from_slice(line).ok());
     let response = match command {
+        Some(Command::Security { route, finding }) => match engine.report(route, finding) {
+            Ok(()) => br#"{"ok":true}"#.to_vec(),
+            Err(message) => error(message),
+        },
         Some(Command::Status) => {
             let (send, receive) = oneshot::channel();
             match engine.queue.try_send(Message::Snapshot(send)) {

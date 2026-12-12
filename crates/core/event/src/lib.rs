@@ -92,6 +92,8 @@ pub struct AccessWindow {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SignalKind {
+    Security(SecurityReport),
+    Contract(ContractViolation),
     Access(AccessWindow),
     Pressure(Pressure),
     Integrity {
@@ -107,4 +109,39 @@ pub struct Signal {
     pub at_ms: u64,
     #[serde(flatten)]
     pub kind: SignalKind,
+}
+
+/// Accepted only through the private control socket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Finding {
+    AuthorizationBypass,
+    DataExposure,
+    IntegrityViolation,
+    Clear,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct SecurityReport {
+    pub route: u8,
+    pub revision: u64,
+    pub finding: Finding,
+    pub initial_until_ms: u64,
+    pub expires_ms: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Violation {
+    MediaType,
+    UnknownLength,
+    Size,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ContractViolation {
+    pub route: u8,
+    pub response: bool,
+    pub violation: Violation,
+    pub blocked: bool,
 }

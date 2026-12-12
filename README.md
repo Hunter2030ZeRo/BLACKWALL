@@ -15,6 +15,9 @@ flowchart LR
     Cerebral --> Policy
     Policy -. "기간 한정 IP·경로 정책" .-> Reflex
     Graphs --> Socket["운영자용 Unix 소켓"]
+    Socket -. "권한 우회 · 데이터 노출 · 무결성 위반 신고" .-> Reflex
+    Upstream --> Contract["응답 형식 · 크기 검사"]
+    Contract -. "위반 표본" .-> Graphs
 ```
 
 | 크레이트 | 역할 |
@@ -138,6 +141,12 @@ target/release/blackwall serve examples/dashboard.json ./run/control.sock
 
 워커 수는 세 개로 고정되어 있습니다. 요청 처리 경로에서는 기존처럼 제한된 큐에 표본을 전달하고 처리를 계속합니다. 대시보드의 `Active`는 최근 30초 안에 관련 신호를 분석한 워커를 뜻합니다. 워커별 결과와 평가 횟수는 CLI와 웹 스냅샷의 `agents`에서 함께 볼 수 있습니다.
 
+## 저빈도 보안 사건
+
+[경로별 보안 설정](docs/route-security.md)을 사용하면 첫 요청부터 요청·응답의 미디어 유형과 크기를 검사합니다. 권한 우회, 데이터 노출, 무결성 위반은 서비스나 운영자가 전용 Unix 소켓으로 신고할 수 있습니다. Reflex는 집행이 허용된 경로를 즉시 5초간 중단하고, Cerebral은 무결성 위험과 정상 사용자 영향을 병렬로 검토해 연장 여부를 제안합니다. 경로 전체의 중단은 해당 메서드와 경로를 쓰는 정상 사용자에게도 적용됩니다.
+
+기본 설정은 이 기능을 켜지 않습니다. [집행 예제](examples/route-security.json)와 실제 서비스의 경로·오류 응답 형식을 비교한 뒤 관측 모드부터 적용하세요.
+
 ## Cerebral의 LLM 분석
 
 [모델 연결 예제](examples/cerebral.json)는 관측 모드입니다. `planner.endpoint`에 전체 요청 URL을, `model`에 실제 서버의 모델 이름을 넣습니다. 예제는 로컬 서버의 `blackwall-local` 별칭을 사용합니다. 모델 파일과 추론 서버는 별도로 준비합니다.
@@ -177,11 +186,11 @@ python3 -B tests/live_model.py examples/cerebral.json
 
 ### 조사와 집행 범위
 
-**일반적인 요청량 초과는 Reflex가 독립 처리합니다.** Cerebral은 서비스·의존성 무결성 악화와 운영자가 지정한 경로에서 관측된 반복 접근 거부를 조사합니다. 모델이 응답하지 않아도 Reflex의 IP 예산과 초기 보호는 계속 동작합니다.
+**일반적인 요청량 초과는 Reflex가 독립 처리합니다.** Cerebral은 서비스·의존성 무결성 악화, 반복 접근 거부, 응답 규격 위반과 로컬 보안 신고를 조사합니다. 모델이 응답하지 않아도 Reflex의 IP 예산과 초기 보호는 계속 동작합니다.
 
 1. [관측용 외부 API 예제](examples/external-api.json)와 [로컬 예제](examples/cerebral.json)는 `access_routes`에 `POST /login`을 등록합니다. 실제 서비스에 맞춰 메서드와 경로를 지정하세요. 미지정 시 경로별 보호는 꺼집니다.
 2. [집행 예제](examples/access-guard.json)는 로컬 모델과 비중요 서비스용입니다. `enforce`에서 등록한 경로의 반복 401·403에 Reflex가 먼저 대응합니다. 추가 정책은 `policy.agent_limit`과 `cerebral.allow_rate_limit: true`가 모두 필요합니다. 외부 API에도 같은 정책을 쓸 수 있습니다. 배포 전 관측 모드에서 정상 재시도와 공유 IP 영향을 확인하세요.
-3. Cerebral은 2~3개 역할을 병렬 호출합니다. 경로 조사에서는 트래픽과 정상 이용자 영향 검토가 필수입니다. 모델은 관찰·점검·한시적 경로 보호 중 하나와 근거 유형을 제안합니다. Policy가 승인한 경우 Reflex가 같은 사건의 최신 근거를 확인한 뒤 반복 거부된 출발지에만 더 긴 재시도 간격을 적용합니다.
+3. Cerebral은 2~3개 역할을 병렬 호출합니다. 반복 접근 거부 조사에서는 트래픽과 정상 이용자 영향 검토가 필수입니다. 모델은 관찰·점검·한시적 경로 보호 중 하나와 근거 유형을 제안합니다. Policy가 승인한 경우 Reflex가 같은 사건의 최신 근거를 확인한 뒤 반복 거부된 출발지에만 더 긴 재시도 간격을 적용합니다.
 4. 동시 조사는 1건, 대기 항목은 최대 16건입니다. `interval_ms`는 시작 간 최소 간격(1초~1시간), `timeout_ms`는 전체 조사 제한(250ms~5분)입니다. 한 조사당 모델 호출은 최대 5회이며 호출별 출력은 384토큰을 요청합니다. HTTP 응답 본문은 64 KiB, 모델 메시지는 8 KiB까지 허용합니다.
 5. 기존 과다 요청 실험을 재현하려면 `cerebral.review_pressure: true`를 사용합니다. [30분 부하 시험 도구](tests/soak.py)는 이 옵션을 명시합니다. 해당 경로의 IP 제한은 기존 정책과 초과 표본 재검증을 유지합니다.
 

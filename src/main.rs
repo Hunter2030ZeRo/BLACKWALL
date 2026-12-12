@@ -12,6 +12,7 @@ BLACKWALL\n\
   blackwall validate <config.json>\n\
   blackwall serve <config.json> <control.sock>\n\
   blackwall status <control.sock>\n\
+  blackwall security <control.sock> <route-id> <authorization_bypass|data_exposure|integrity_violation|clear>\n\
   blackwall integrity <control.sock> <asset-id> <unknown|nominal|degraded|damaged|compromised>\n";
 
 fn main() -> ExitCode {
@@ -39,6 +40,13 @@ fn run() -> Result<()> {
             io::stdout()
                 .lock()
                 .write_all(&blackwall_daemon::status(Path::new(socket))?)?;
+        }
+        [command, socket, route, finding] if command == "security" => {
+            blackwall_daemon::report_security(
+                Path::new(socket),
+                route.to_str().unwrap_or("").parse()?,
+                finding.to_str().unwrap_or(""),
+            )?;
         }
         [command, socket, asset, state] if command == "integrity" => {
             let asset = asset.to_str().unwrap_or("").parse()?;

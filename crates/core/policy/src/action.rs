@@ -7,6 +7,7 @@ pub enum Action {
     Inspect,
     RateLimit,
     GuardRoute,
+    HoldRoute,
     Block,
     Isolate,
     Restore,

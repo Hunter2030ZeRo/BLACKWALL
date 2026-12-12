@@ -124,6 +124,19 @@ function renderAgentList() {
     return row;
   });
   byId("agent-list").replaceChildren(...(rows.length ? rows : [element("li", "No worker status available.", "empty")]));
+  for (const [index, route] of (snapshot?.route_security ?? []).entries()) {
+    if (!route.report && !route.request_violations && !route.response_violations) continue;
+    const active = route.until_ms > snapshot.uptime_ms;
+    const row = element("li", undefined, "agent-row");
+    const content = element("div");
+    const label = route.report ? " · last report " + humanize(route.report.finding) : "";
+    content.append(element("strong", "Route " + index + label),
+      element("p", route.request_violations + " request violations · " + route.response_violations +
+        " response violations · " + route.blocked_responses + " responses withheld · " +
+        (route.initial_rejected + route.policy_rejected) + " requests held"));
+    row.append(icon("shield"), content, tag(active ? "Held until +" + uptime(route.until_ms) : "Monitoring", active ? "warn" : ""));
+    byId("agent-list").append(row);
+  }
   renderModel(snapshot?.cerebral);
 }
 function renderModel(state) {
@@ -140,11 +153,11 @@ function renderModel(state) {
   setText("model-info", [state.model, "Generation " + state.generation,
     numbers.format(state.started) + " started", numbers.format(state.skipped) + " skipped",
     numbers.format(state.failed) + " failed", (state.pending ?? 0) + " queued",
-    numbers.format(state.coalesced ?? 0) + " merged", state.allow_rate_limit ? "Policy gated" : "Advisory only"
+    numbers.format(state.coalesced ?? 0) + " merged", (state.allow_rate_limit || state.allow_containment) ? "Policy gated" : "Advisory only"
   ].join(" · "));
   const summary = result ? "Proposed " + humanize(result.action) + " · " + result.summary
     : state.error ? humanize(state.error) + " · Reflex continues independently."
-    : state.running ? "Review in progress" : "Waiting for an access incident or integrity change.";
+    : state.running ? "Review in progress" : "Waiting for a security or service event.";
   setText("model-result", (state.trigger ? "Event #" + state.trigger + " · " : "") + summary);
   for (const [index, guard] of (snapshot.access_guards ?? []).entries()) {
     if (!guard.upstream_denied) continue;
@@ -180,6 +193,17 @@ function renderModel(state) {
 function eventType(record) { return record.signal?.kind ?? record.type; }
 function eventInfo(record) {
   const kind = eventType(record);
+  if (kind === "security") {
+    const s = record.signal;
+    return ["Route " + s.route + " · local report #" + s.revision, s.finding];
+  }
+  if (kind === "contract") {
+    const s = record.signal;
+    return ["Route " + s.route + (s.response ? " · response " : " · request ") + humanize(s.violation), s.blocked ? "blocked" : "observed"];
+  }
+  if (kind === "execution" && record.outcome.result === "route_held") {
+    return ["Route " + record.outcome.route + " · report #" + record.outcome.revision, "route_held"];
+  }
   if (kind === "access") {
     const s = record.signal;
     return ["Route " + s.route + " · episode " + s.episode + " · " + s.repeat_peers + " repeat sources", "suspicious"];

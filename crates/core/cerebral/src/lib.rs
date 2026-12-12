@@ -84,6 +84,12 @@ pub struct Incident {
     trigger: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     access: Option<blackwall_event::AccessWindow>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    security: Option<blackwall_event::SecurityReport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    contract: Option<blackwall_event::ContractViolation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hold_remaining_ms: Option<u64>,
     protected_service_integrity: SystemIntegrity,
     signal_asset_integrity: SystemIntegrity,
     impaired_dependency_id: Option<String>,
@@ -101,6 +107,8 @@ pub struct Incident {
 impl Incident {
     pub fn capture(graph: &StateGraph, protected: AssetId, signal: Signal) -> Self {
         let (trigger, peer, rejected) = match signal.kind {
+            SignalKind::Security(_) => ("security", None, false),
+            SignalKind::Contract(_) => ("contract", None, false),
             SignalKind::Access(_) => ("access", None, false),
             SignalKind::Pressure(p) => ("pressure", p.peer, p.rejected),
             SignalKind::Integrity { .. } => ("integrity", None, false),
@@ -125,6 +133,15 @@ impl Incident {
             protected_service_id: label(protected),
             signal_asset_id: label(signal.asset),
             trigger,
+            security: match signal.kind {
+                SignalKind::Security(r) => Some(r),
+                _ => None,
+            },
+            contract: match signal.kind {
+                SignalKind::Contract(v) => Some(v),
+                _ => None,
+            },
+            hold_remaining_ms: None,
             access: match signal.kind {
                 SignalKind::Access(w) => Some(w),
                 _ => None,
@@ -208,6 +225,7 @@ enum Response {
     Inspect,
     RateLimit,
     GuardRoute,
+    HoldRoute,
 }
 
 #[derive(Debug, Serialize)]
@@ -221,9 +239,15 @@ pub struct Review {
 impl Review {
     /// A planner cannot waive either independent check.
     pub fn supports_guard(&self) -> bool {
+        self.supports(Role::Traffic)
+    }
+    pub fn supports_hold(&self) -> bool {
+        self.supports(Role::Integrity)
+    }
+    fn supports(&self, lead: Role) -> bool {
         self.findings
             .iter()
-            .any(|f| f.role == Role::Traffic && matches!(f.assessment.risk, Risk::Elevated))
+            .any(|f| f.role == lead && matches!(f.assessment.risk, Risk::Elevated))
             && self
                 .findings
                 .iter()
@@ -231,7 +255,7 @@ impl Review {
             && self
                 .findings
                 .iter()
-                .all(|f| f.role == Role::Traffic || matches!(f.assessment.risk, Risk::Low))
+                .all(|f| f.role == lead || matches!(f.assessment.risk, Risk::Low))
     }
 }
 
@@ -291,8 +315,15 @@ async fn assess(
     input: Value,
     task: Task,
     access: bool,
+    security: bool,
 ) -> Result<Finding, Failure> {
     let focus = match (access, task.role) {
+        (_, Role::Integrity) if security => {
+            "Assess the reported security impact independently of request volume. Security reports come from local operators. A contract violation alone may be a configuration error."
+        }
+        (_, Role::Collateral) if security => {
+            "Assess harm to all legitimate clients if this one method and route stays unavailable for hold_remaining_ms. Treat missing impact evidence as uncertain."
+        }
         (true, Role::Traffic) => {
             "Judge evidence for coordinated retries. repeat_peers counts sources with multiple upstream denials and a recent denial within 2s. persistent_peers have four or more denials across at least one second. Consider benign alternatives and earlier outcomes."
         }
@@ -347,6 +378,7 @@ impl Coordinator {
 
     async fn run(&self, incident: Incident, phase: &mut Phase) -> Result<Review, Failure> {
         let access = incident.access.is_some();
+        let security = incident.security.is_some() || incident.contract.is_some();
         let task = object(json!({
             "role":{"type":"string","enum":["traffic","integrity","dependencies","collateral"]},
             "question":{"type":"string"}
@@ -354,7 +386,7 @@ impl Coordinator {
         let plan: Plan = ask(
             &self.planner,
             "Plan an investigation. Choose 2 or 3 DISTINCT specialist roles based on the incident. \
-             For access or pressure include traffic and collateral. For access compare coordinated denials against benign retry or service failure. Give each one short, specific question.",
+             For security or contract include integrity and collateral. For access or pressure include traffic and collateral. For access compare coordinated denials against benign retry or service failure. Give each one short, specific question.",
             json!({"incident":incident}),
             object(json!({"tasks":{"type":"array","minItems":2,"maxItems":3,"items":task}})),
         )
@@ -369,8 +401,13 @@ impl Coordinator {
             }
         }
 
-        if access
-            && ![Role::Traffic, Role::Collateral]
+        let lead = if security {
+            Role::Integrity
+        } else {
+            Role::Traffic
+        };
+        if (access || security)
+            && ![lead, Role::Collateral]
                 .iter()
                 .all(|role| plan.tasks.iter().any(|t| t.role == *role))
         {
@@ -387,7 +424,7 @@ impl Coordinator {
             let input = json!({"incident":incident,"task":task});
             jobs.spawn(async move {
                 let role = task.role;
-                let result = assess(model, input, task, access).await;
+                let result = assess(model, input, task, access, security).await;
                 (role, result)
             });
         }
@@ -404,10 +441,14 @@ impl Coordinator {
             .map(|f| json!({"role":f.role, "assessment":f.assessment}))
             .collect();
         *phase = Phase::Synthesis;
-        let actions = if access {
-            ["observe", "inspect", "guard_route"]
+        let actions: &[&str] = if incident.hold_remaining_ms.is_some() {
+            &["observe", "inspect", "hold_route"]
+        } else if security {
+            &["observe", "inspect"]
+        } else if access {
+            &["observe", "inspect", "guard_route"]
         } else {
-            ["observe", "inspect", "rate_limit"]
+            &["observe", "inspect", "rate_limit"]
         };
         let mut fields = json!({
             "action":{"type":"string","enum":actions},
@@ -418,7 +459,9 @@ impl Coordinator {
         }
         let verdict: Verdict = ask(
             &self.planner,
-            if access {
+            if security {
+                "Review the security finding and recommend a defensive next step. Inspect contract deviations and uncertain evidence. Only consider hold_route for a trusted report with available hold_remaining_ms, elevated integrity risk, low collateral risk and no impaired dependency. The hold affects every client of one route. State uncertainty."
+            } else if access {
                 "Choose the next defensive policy. Cite exactly one basis from the access facts. multi_source requires repeat_peers >=2, persistent requires persistent_peers >0, confirmed requires confirmed_peers >0. Use uncertain and inspect if ambiguous. guard_route temporarily slows only repeat-denied peers on this route. Require available temporary_limit, elevated traffic risk, low collateral risk and healthy service. Inspect conflicts or missing evidence. State the decisive evidence and uncertainty briefly. Never infer intent from client claims."
             } else { "Synthesize the reports. Inspect impairment or uncertain collateral. Observe isolated spikes. \
              Prefer rate_limit for a known rejected peer with >=2 same_peer_samples_10s, >=25% of \
@@ -435,7 +478,8 @@ impl Coordinator {
         let action = match verdict.action {
             Response::Observe => Action::Observe,
             Response::Inspect => Action::Inspect,
-            Response::RateLimit if !access => Action::RateLimit,
+            Response::HoldRoute if incident.hold_remaining_ms.is_some() => Action::HoldRoute,
+            Response::RateLimit if !access && !security => Action::RateLimit,
             Response::GuardRoute if access => Action::GuardRoute,
             _ => return Err(Failure::InvalidOutput),
         };

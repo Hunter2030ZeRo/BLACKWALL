@@ -75,6 +75,33 @@ impl Default for Limits {
 pub(crate) struct AccessRoute {
     pub method: String,
     pub path: String,
+    pub request: Option<Contract>,
+    pub response: Option<Contract>,
+    pub containment_ms: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Contract {
+    pub media_type: Option<String>,
+    pub max_bytes: Option<u64>,
+}
+
+impl Contract {
+    fn valid(&self) -> bool {
+        (self.media_type.is_some() || self.max_bytes.is_some())
+            && self
+                .max_bytes
+                .is_none_or(|n| (1..=16 * 1024 * 1024).contains(&n))
+            && self.media_type.as_ref().is_none_or(|s| {
+                let token = |v: &str| {
+                    !v.is_empty()
+                        && v.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"!#$&^_.+-".contains(&b))
+                };
+                s.len() <= 127 && s.split_once('/').is_some_and(|(a, b)| token(a) && token(b))
+            })
+    }
 }
 
 pub(crate) struct Compiled {
@@ -178,6 +205,13 @@ impl Compiled {
                 "access_routes requires up to 16 distinct method and exact path pairs",
             )
             .into());
+        }
+        if parsed.access_routes.iter().any(|r| {
+            r.containment_ms
+                .is_some_and(|ms| !(6000..=60000).contains(&ms))
+                || r.request.iter().chain(&r.response).any(|c| !c.valid())
+        }) {
+            return Err(invalid("invalid route contract (media_type or max_bytes 1..16777216) or containment_ms outside 6000..60000").into());
         }
         let policy = Policy::compile(parsed.policy, protected.critical).map_err(invalid)?;
         let reflex = Reflex::new(policy, parsed.limits.peer_sets).map_err(invalid)?;

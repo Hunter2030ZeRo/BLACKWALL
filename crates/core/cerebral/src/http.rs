@@ -16,6 +16,8 @@ pub struct Config {
     pub interval_ms: u64,
     #[serde(default)]
     pub allow_rate_limit: bool,
+    #[serde(default)]
+    pub allow_containment: bool,
     /// Compatibility for the historical pressure-only experiment.
     #[serde(default)]
     pub review_pressure: bool,

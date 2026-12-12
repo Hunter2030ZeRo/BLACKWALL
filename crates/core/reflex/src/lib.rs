@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
 mod access;
+mod security;
+pub use security::RouteSecurity;
 mod agent;
 pub use access::{AccessGuard, GuardStats, Install};
 mod parallel;
@@ -23,6 +25,7 @@ const MAX_PROPOSAL_AGE_MS: u64 = 2_000;
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Admission {
     pub rejected: bool,
+    pub held: bool,
     /// A pacing hint only. This has no authority to change admission.
     pub suspected_automation: bool,
     pub signal: Option<Pressure>,
