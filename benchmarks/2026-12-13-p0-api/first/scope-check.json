@@ -1,0 +1,44 @@
+{
+  "other_credential": {
+    "same_group_normal": {
+      "status": 200,
+      "forwarded": true,
+      "granted": true
+    },
+    "other_group_denied": {
+      "status": 200,
+      "forwarded": true,
+      "granted": false
+    },
+    "normal_after_denial": {
+      "status": 200,
+      "forwarded": true,
+      "granted": true
+    }
+  },
+  "same_group_normal": {
+    "status": 200,
+    "forwarded": true,
+    "granted": true
+  },
+  "other_group_denied": {
+    "status": 200,
+    "forwarded": true,
+    "granted": false
+  },
+  "normal_after_denial": {
+    "status": 403,
+    "forwarded": false,
+    "granted": null
+  },
+  "trigger_recovered": {
+    "status": 200,
+    "forwarded": true,
+    "granted": true
+  },
+  "normal_after_recovery": {
+    "status": 200,
+    "forwarded": true,
+    "granted": true
+  }
+}

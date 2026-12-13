@@ -1,0 +1,24 @@
+{
+  "seconds": 1800,
+  "ticks_per_second": 100,
+  "expected_per_arm": 5360,
+  "arms": [
+    "reflex",
+    "wait",
+    "cerebral"
+  ],
+  "roles": {
+    "reflex": "initial_only",
+    "wait": "review_only",
+    "cerebral": "policy_extension"
+  },
+  "source": "remote_api",
+  "model": "gpt-6.3-astra",
+  "timeout_ms": 55000,
+  "interval_ms": 1000,
+  "binary_sha256": "198e070448c9345f31a4092861df1949b9f5295eebded95189713045f031e85f",
+  "schedule_sha256": "4bbb8c20a24ea1ac6d0db7ac870fed339320c9b5ba90b6152b4bfaffa364bbe2",
+  "start_utc": "2026-12-13T13:33:23.203760+00:00",
+  "monotonic_seconds": 1800.032647,
+  "wall_seconds": 1800.032657
+}

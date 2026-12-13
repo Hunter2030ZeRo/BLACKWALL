@@ -1,0 +1,31 @@
+{
+  "uptime_ms": 1801039,
+  "metrics": {
+    "forwarded_requests": 5360,
+    "rejected_requests": 0,
+    "dropped_messages": 0
+  },
+  "sequences": [
+    {
+      "denied_decisions": 900,
+      "episodes": 60,
+      "mixed_episodes": 20,
+      "scoped_episodes": 60,
+      "recovered": 0,
+      "untracked": 0,
+      "initial_rejected": 0,
+      "review_rejected": 0,
+      "prior_grant_rechecks": 40,
+      "distinct_shape_rechecks": 0,
+      "scope_rechecks": 57,
+      "scope_granted": 20,
+      "scope_denied": 21,
+      "scope_revoked": 0,
+      "effect_reviews": 0,
+      "narrowed": 0,
+      "extensions": 0,
+      "policy_rejected": 0
+    }
+  ],
+  "cerebral": null
+}

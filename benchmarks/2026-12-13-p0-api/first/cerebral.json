@@ -1,0 +1,1860 @@
+{
+  "uptime_ms": 1801039,
+  "metrics": {
+    "forwarded_requests": 5261,
+    "rejected_requests": 99,
+    "dropped_messages": 0
+  },
+  "sequences": [
+    {
+      "denied_decisions": 801,
+      "episodes": 60,
+      "mixed_episodes": 20,
+      "scoped_episodes": 60,
+      "recovered": 0,
+      "untracked": 0,
+      "initial_rejected": 0,
+      "review_rejected": 91,
+      "prior_grant_rechecks": 71,
+      "distinct_shape_rechecks": 0,
+      "scope_rechecks": 195,
+      "scope_granted": 131,
+      "scope_denied": 64,
+      "scope_revoked": 0,
+      "effect_reviews": 365,
+      "narrowed": 0,
+      "extensions": 1,
+      "policy_rejected": 8
+    }
+  ],
+  "cerebral": {
+    "started": 60,
+    "failed": 0,
+    "pending": 0,
+    "running": false,
+    "allow_session_guard": true,
+    "review_only": false,
+    "skipped": 0,
+    "reflex_only": 0,
+    "coalesced": 0,
+    "dropped": 0,
+    "expired": 0,
+    "active_guard_skips": 0,
+    "attempts": [
+      {
+        "trigger": 2,
+        "started_ms": 12003,
+        "elapsed_ms": 8435,
+        "route": 0,
+        "episode": 1,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 1,
+          "opened_ms": 12003,
+          "review_ms": 12003,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 20438,
+          "initial_rejected": 0,
+          "review_rejected": 0,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 0,
+            "other_grants": 2,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 3,
+        "started_ms": 20438,
+        "elapsed_ms": 9062,
+        "route": 0,
+        "episode": 2,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 2,
+          "opened_ms": 13502,
+          "review_ms": 13502,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 29500,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 3,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 4,
+        "started_ms": 29500,
+        "elapsed_ms": 7917,
+        "route": 0,
+        "episode": 3,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 3,
+          "opened_ms": 20003,
+          "review_ms": 20003,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 37417,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 4,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 8,
+        "started_ms": 102002,
+        "elapsed_ms": 8821,
+        "route": 0,
+        "episode": 4,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 4,
+          "opened_ms": 102002,
+          "review_ms": 102002,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 110823,
+          "initial_rejected": 0,
+          "review_rejected": 0,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 0,
+            "other_grants": 2,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 9,
+        "started_ms": 110823,
+        "elapsed_ms": 8827,
+        "route": 0,
+        "episode": 5,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 5,
+          "opened_ms": 103503,
+          "review_ms": 103504,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 119650,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 3,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 10,
+        "started_ms": 119650,
+        "elapsed_ms": 8603,
+        "route": 0,
+        "episode": 6,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 6,
+          "opened_ms": 110003,
+          "review_ms": 110003,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 128253,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 4,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 14,
+        "started_ms": 192003,
+        "elapsed_ms": 8861,
+        "route": 0,
+        "episode": 7,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 7,
+          "opened_ms": 192003,
+          "review_ms": 192003,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 200864,
+          "initial_rejected": 0,
+          "review_rejected": 0,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 0,
+            "other_grants": 2,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 15,
+        "started_ms": 200864,
+        "elapsed_ms": 12595,
+        "route": 0,
+        "episode": 8,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 8,
+          "opened_ms": 193502,
+          "review_ms": 193502,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 213459,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 4,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 16,
+        "started_ms": 213459,
+        "elapsed_ms": 8718,
+        "route": 0,
+        "episode": 9,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 9,
+          "opened_ms": 200003,
+          "review_ms": 200003,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 222177,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 5,
+            "other_denials": 2,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 20,
+        "started_ms": 282002,
+        "elapsed_ms": 9386,
+        "route": 0,
+        "episode": 10,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 10,
+          "opened_ms": 282002,
+          "review_ms": 282002,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 291388,
+          "initial_rejected": 0,
+          "review_rejected": 0,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 0,
+            "other_grants": 2,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 21,
+        "started_ms": 291388,
+        "elapsed_ms": 8805,
+        "route": 0,
+        "episode": 11,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 11,
+          "opened_ms": 283502,
+          "review_ms": 283503,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 300193,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 3,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 22,
+        "started_ms": 300193,
+        "elapsed_ms": 10142,
+        "route": 0,
+        "episode": 12,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 12,
+          "opened_ms": 290002,
+          "review_ms": 290002,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 310335,
+          "initial_rejected": 0,
+          "review_rejected": 3,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 3,
+            "other_grants": 4,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 26,
+        "started_ms": 372002,
+        "elapsed_ms": 8570,
+        "route": 0,
+        "episode": 13,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 13,
+          "opened_ms": 372002,
+          "review_ms": 372002,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 380572,
+          "initial_rejected": 0,
+          "review_rejected": 0,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 0,
+            "other_grants": 2,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 27,
+        "started_ms": 380572,
+        "elapsed_ms": 10342,
+        "route": 0,
+        "episode": 14,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 14,
+          "opened_ms": 373501,
+          "review_ms": 373502,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 390914,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 4,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 28,
+        "started_ms": 390914,
+        "elapsed_ms": 10650,
+        "route": 0,
+        "episode": 15,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 15,
+          "opened_ms": 380002,
+          "review_ms": 380002,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 401564,
+          "initial_rejected": 0,
+          "review_rejected": 3,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 3,
+            "other_grants": 5,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 32,
+        "started_ms": 462002,
+        "elapsed_ms": 10728,
+        "route": 0,
+        "episode": 16,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 16,
+          "opened_ms": 462002,
+          "review_ms": 462002,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 472730,
+          "initial_rejected": 0,
+          "review_rejected": 1,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 1,
+            "other_grants": 2,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 33,
+        "started_ms": 472730,
+        "elapsed_ms": 8644,
+        "route": 0,
+        "episode": 17,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 17,
+          "opened_ms": 463501,
+          "review_ms": 463501,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 481374,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 4,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 34,
+        "started_ms": 481374,
+        "elapsed_ms": 8272,
+        "route": 0,
+        "episode": 18,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 18,
+          "opened_ms": 470002,
+          "review_ms": 470002,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 489646,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 4,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 38,
+        "started_ms": 552003,
+        "elapsed_ms": 8893,
+        "route": 0,
+        "episode": 19,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 19,
+          "opened_ms": 552003,
+          "review_ms": 552003,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 560896,
+          "initial_rejected": 0,
+          "review_rejected": 0,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 0,
+            "other_grants": 2,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 39,
+        "started_ms": 560896,
+        "elapsed_ms": 8503,
+        "route": 0,
+        "episode": 20,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 20,
+          "opened_ms": 553502,
+          "review_ms": 553502,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 569399,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 3,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 40,
+        "started_ms": 569399,
+        "elapsed_ms": 9930,
+        "route": 0,
+        "episode": 21,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 21,
+          "opened_ms": 560002,
+          "review_ms": 560002,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 579329,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 4,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 44,
+        "started_ms": 642003,
+        "elapsed_ms": 9521,
+        "route": 0,
+        "episode": 22,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 22,
+          "opened_ms": 642003,
+          "review_ms": 642003,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 651524,
+          "initial_rejected": 0,
+          "review_rejected": 0,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 0,
+            "other_grants": 2,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 45,
+        "started_ms": 651524,
+        "elapsed_ms": 8504,
+        "route": 0,
+        "episode": 23,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 23,
+          "opened_ms": 643503,
+          "review_ms": 643503,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 660028,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 3,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 46,
+        "started_ms": 660028,
+        "elapsed_ms": 10645,
+        "route": 0,
+        "episode": 24,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 24,
+          "opened_ms": 650002,
+          "review_ms": 650003,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 670673,
+          "initial_rejected": 0,
+          "review_rejected": 3,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 3,
+            "other_grants": 4,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 50,
+        "started_ms": 732003,
+        "elapsed_ms": 9045,
+        "route": 0,
+        "episode": 25,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 25,
+          "opened_ms": 732003,
+          "review_ms": 732003,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 741048,
+          "initial_rejected": 0,
+          "review_rejected": 0,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 0,
+            "other_grants": 2,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 51,
+        "started_ms": 741048,
+        "elapsed_ms": 8375,
+        "route": 0,
+        "episode": 26,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 26,
+          "opened_ms": 733501,
+          "review_ms": 733502,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 749423,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 3,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 52,
+        "started_ms": 749423,
+        "elapsed_ms": 8822,
+        "route": 0,
+        "episode": 27,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 27,
+          "opened_ms": 740002,
+          "review_ms": 740002,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 758245,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 4,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 56,
+        "started_ms": 822003,
+        "elapsed_ms": 11083,
+        "route": 0,
+        "episode": 28,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 28,
+          "opened_ms": 822003,
+          "review_ms": 822003,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 833086,
+          "initial_rejected": 0,
+          "review_rejected": 1,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 1,
+            "other_grants": 2,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 57,
+        "started_ms": 833086,
+        "elapsed_ms": 8703,
+        "route": 0,
+        "episode": 29,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 29,
+          "opened_ms": 823503,
+          "review_ms": 823503,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 841789,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 4,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 58,
+        "started_ms": 841789,
+        "elapsed_ms": 9510,
+        "route": 0,
+        "episode": 30,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 30,
+          "opened_ms": 830002,
+          "review_ms": 830002,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 851299,
+          "initial_rejected": 0,
+          "review_rejected": 3,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 3,
+            "other_grants": 5,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 62,
+        "started_ms": 912002,
+        "elapsed_ms": 10485,
+        "route": 0,
+        "episode": 31,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 31,
+          "opened_ms": 912002,
+          "review_ms": 912002,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 922487,
+          "initial_rejected": 0,
+          "review_rejected": 1,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 1,
+            "other_grants": 2,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 63,
+        "started_ms": 922487,
+        "elapsed_ms": 11877,
+        "route": 0,
+        "episode": 32,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 32,
+          "opened_ms": 913503,
+          "review_ms": 913503,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 934364,
+          "initial_rejected": 0,
+          "review_rejected": 3,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 3,
+            "other_grants": 4,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 64,
+        "started_ms": 934364,
+        "elapsed_ms": 8867,
+        "route": 0,
+        "episode": 33,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 33,
+          "opened_ms": 920002,
+          "review_ms": 920002,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 943231,
+          "initial_rejected": 0,
+          "review_rejected": 3,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 3,
+            "other_grants": 5,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 68,
+        "started_ms": 1002003,
+        "elapsed_ms": 9544,
+        "route": 0,
+        "episode": 34,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 34,
+          "opened_ms": 1002003,
+          "review_ms": 1002003,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1011547,
+          "initial_rejected": 0,
+          "review_rejected": 0,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 0,
+            "other_grants": 2,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 69,
+        "started_ms": 1011547,
+        "elapsed_ms": 9881,
+        "route": 0,
+        "episode": 35,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 35,
+          "opened_ms": 1003502,
+          "review_ms": 1003502,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1021428,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 4,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 70,
+        "started_ms": 1021428,
+        "elapsed_ms": 7690,
+        "route": 0,
+        "episode": 36,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 36,
+          "opened_ms": 1010003,
+          "review_ms": 1010003,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1029118,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 4,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 74,
+        "started_ms": 1092002,
+        "elapsed_ms": 10207,
+        "route": 0,
+        "episode": 37,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 37,
+          "opened_ms": 1092002,
+          "review_ms": 1092002,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1102209,
+          "initial_rejected": 0,
+          "review_rejected": 1,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 1,
+            "other_grants": 2,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 75,
+        "started_ms": 1102209,
+        "elapsed_ms": 9627,
+        "route": 0,
+        "episode": 38,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 38,
+          "opened_ms": 1093503,
+          "review_ms": 1093503,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1111836,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 4,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 76,
+        "started_ms": 1111836,
+        "elapsed_ms": 9012,
+        "route": 0,
+        "episode": 39,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 39,
+          "opened_ms": 1100002,
+          "review_ms": 1100002,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1120848,
+          "initial_rejected": 0,
+          "review_rejected": 3,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 3,
+            "other_grants": 4,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 80,
+        "started_ms": 1182003,
+        "elapsed_ms": 9403,
+        "route": 0,
+        "episode": 40,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 40,
+          "opened_ms": 1182003,
+          "review_ms": 1182003,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1191406,
+          "initial_rejected": 0,
+          "review_rejected": 0,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 0,
+            "other_grants": 2,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 81,
+        "started_ms": 1191406,
+        "elapsed_ms": 8910,
+        "route": 0,
+        "episode": 41,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 41,
+          "opened_ms": 1183502,
+          "review_ms": 1183502,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1200316,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 3,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 82,
+        "started_ms": 1200316,
+        "elapsed_ms": 8469,
+        "route": 0,
+        "episode": 42,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 42,
+          "opened_ms": 1190003,
+          "review_ms": 1190003,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1208785,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 4,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 86,
+        "started_ms": 1272003,
+        "elapsed_ms": 8600,
+        "route": 0,
+        "episode": 43,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 43,
+          "opened_ms": 1272003,
+          "review_ms": 1272003,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1280603,
+          "initial_rejected": 0,
+          "review_rejected": 0,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 0,
+            "other_grants": 2,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 87,
+        "started_ms": 1280603,
+        "elapsed_ms": 10036,
+        "route": 0,
+        "episode": 44,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 44,
+          "opened_ms": 1273501,
+          "review_ms": 1273502,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1290639,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 4,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 88,
+        "started_ms": 1290639,
+        "elapsed_ms": 9012,
+        "route": 0,
+        "episode": 45,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 45,
+          "opened_ms": 1280002,
+          "review_ms": 1280002,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1299651,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 4,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 92,
+        "started_ms": 1362002,
+        "elapsed_ms": 9077,
+        "route": 0,
+        "episode": 46,
+        "action": "guard_session",
+        "basis": null,
+        "failure": null,
+        "outcome": {
+          "route": 0,
+          "episode": 46,
+          "until_ms": 1422002,
+          "result": "session_guarded"
+        },
+        "impact": {
+          "episode": 46,
+          "opened_ms": 1362002,
+          "review_ms": 1362002,
+          "installed_ms": 1371079,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1422002,
+          "initial_rejected": 0,
+          "review_rejected": 0,
+          "policy_rejected": 8,
+          "scoped": true,
+          "effect": {
+            "blocked": 8,
+            "other_grants": 12,
+            "other_denials": 3,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 93,
+        "started_ms": 1371079,
+        "elapsed_ms": 8568,
+        "route": 0,
+        "episode": 47,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 47,
+          "opened_ms": 1363502,
+          "review_ms": 1363502,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1379647,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 3,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 94,
+        "started_ms": 1379647,
+        "elapsed_ms": 8450,
+        "route": 0,
+        "episode": 48,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 48,
+          "opened_ms": 1370002,
+          "review_ms": 1370003,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1388097,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 4,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 99,
+        "started_ms": 1452002,
+        "elapsed_ms": 7679,
+        "route": 0,
+        "episode": 49,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 49,
+          "opened_ms": 1452002,
+          "review_ms": 1452002,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1459681,
+          "initial_rejected": 0,
+          "review_rejected": 0,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 0,
+            "other_grants": 2,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 100,
+        "started_ms": 1459681,
+        "elapsed_ms": 7886,
+        "route": 0,
+        "episode": 50,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 50,
+          "opened_ms": 1453502,
+          "review_ms": 1453502,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1467567,
+          "initial_rejected": 0,
+          "review_rejected": 1,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 1,
+            "other_grants": 3,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 102,
+        "started_ms": 1467567,
+        "elapsed_ms": 9290,
+        "route": 0,
+        "episode": 51,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 51,
+          "opened_ms": 1460002,
+          "review_ms": 1460002,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1476857,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 4,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 105,
+        "started_ms": 1542002,
+        "elapsed_ms": 8299,
+        "route": 0,
+        "episode": 52,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 52,
+          "opened_ms": 1542002,
+          "review_ms": 1542002,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1550301,
+          "initial_rejected": 0,
+          "review_rejected": 0,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 0,
+            "other_grants": 2,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 106,
+        "started_ms": 1550301,
+        "elapsed_ms": 8804,
+        "route": 0,
+        "episode": 53,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 53,
+          "opened_ms": 1543502,
+          "review_ms": 1543502,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1559105,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 3,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 107,
+        "started_ms": 1559105,
+        "elapsed_ms": 8908,
+        "route": 0,
+        "episode": 54,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 54,
+          "opened_ms": 1550002,
+          "review_ms": 1550003,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1568013,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 4,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 111,
+        "started_ms": 1632003,
+        "elapsed_ms": 10351,
+        "route": 0,
+        "episode": 55,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 55,
+          "opened_ms": 1632002,
+          "review_ms": 1632003,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1642354,
+          "initial_rejected": 0,
+          "review_rejected": 1,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 1,
+            "other_grants": 2,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 112,
+        "started_ms": 1642354,
+        "elapsed_ms": 7991,
+        "route": 0,
+        "episode": 56,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 56,
+          "opened_ms": 1633503,
+          "review_ms": 1633503,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1650345,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 3,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 113,
+        "started_ms": 1650345,
+        "elapsed_ms": 8289,
+        "route": 0,
+        "episode": 57,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 57,
+          "opened_ms": 1640002,
+          "review_ms": 1640003,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1658634,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 4,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 117,
+        "started_ms": 1722002,
+        "elapsed_ms": 8007,
+        "route": 0,
+        "episode": 58,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 58,
+          "opened_ms": 1722002,
+          "review_ms": 1722002,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1730009,
+          "initial_rejected": 0,
+          "review_rejected": 0,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 0,
+            "other_grants": 2,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 118,
+        "started_ms": 1730009,
+        "elapsed_ms": 9728,
+        "route": 0,
+        "episode": 59,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 59,
+          "opened_ms": 1723502,
+          "review_ms": 1723503,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1739737,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 3,
+            "other_denials": 1,
+            "narrowed": false
+          }
+        }
+      },
+      {
+        "trigger": 119,
+        "started_ms": 1739737,
+        "elapsed_ms": 10853,
+        "route": 0,
+        "episode": 60,
+        "action": "inspect",
+        "basis": null,
+        "failure": null,
+        "outcome": null,
+        "impact": {
+          "episode": 60,
+          "opened_ms": 1730002,
+          "review_ms": 1730002,
+          "installed_ms": null,
+          "narrowed_ms": null,
+          "scope_revoked_ms": null,
+          "until_ms": 1750590,
+          "initial_rejected": 0,
+          "review_rejected": 2,
+          "policy_rejected": 0,
+          "scoped": true,
+          "effect": {
+            "blocked": 2,
+            "other_grants": 4,
+            "other_denials": 2,
+            "narrowed": false
+          }
+        }
+      }
+    ],
+    "api_usage": {
+      "calls": 240,
+      "exhausted": 0,
+      "metered": 240,
+      "input_tokens": 125355,
+      "cached_tokens": 0,
+      "output_tokens": 12456,
+      "reasoning_tokens": 126
+    }
+  }
+}
