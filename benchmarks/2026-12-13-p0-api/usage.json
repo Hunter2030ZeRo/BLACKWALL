@@ -1,0 +1,123 @@
+{
+  "model": "gpt-6.3-astra",
+  "currency": "USD",
+  "standard_per_million": {
+    "input": 8,
+    "output": 40
+  },
+  "source": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+  "runs": {
+    "preflight": {
+      "start_utc": "2026-12-13T13:31:07.644137+00:00",
+      "seconds": 90,
+      "arms": {
+        "wait": {
+          "calls": 12,
+          "exhausted": 0,
+          "metered": 12,
+          "input_tokens": 6191,
+          "cached_tokens": 0,
+          "output_tokens": 619,
+          "reasoning_tokens": 0
+        },
+        "cerebral": {
+          "calls": 12,
+          "exhausted": 0,
+          "metered": 12,
+          "input_tokens": 6189,
+          "cached_tokens": 0,
+          "output_tokens": 613,
+          "reasoning_tokens": 0
+        }
+      },
+      "totals": {
+        "calls": 24,
+        "exhausted": 0,
+        "metered": 24,
+        "input_tokens": 12380,
+        "cached_tokens": 0,
+        "output_tokens": 1232,
+        "reasoning_tokens": 0
+      },
+      "estimated_usd": 0.14832
+    },
+    "first": {
+      "start_utc": "2026-12-13T13:33:23.203760+00:00",
+      "seconds": 1800,
+      "arms": {
+        "wait": {
+          "calls": 240,
+          "exhausted": 0,
+          "metered": 240,
+          "input_tokens": 123906,
+          "cached_tokens": 0,
+          "output_tokens": 12441,
+          "reasoning_tokens": 111
+        },
+        "cerebral": {
+          "calls": 240,
+          "exhausted": 0,
+          "metered": 240,
+          "input_tokens": 125355,
+          "cached_tokens": 0,
+          "output_tokens": 12456,
+          "reasoning_tokens": 126
+        }
+      },
+      "totals": {
+        "calls": 480,
+        "exhausted": 0,
+        "metered": 480,
+        "input_tokens": 249261,
+        "cached_tokens": 0,
+        "output_tokens": 24897,
+        "reasoning_tokens": 237
+      },
+      "estimated_usd": 2.989968
+    },
+    "final": {
+      "start_utc": "2026-12-13T14:06:40.286616+00:00",
+      "seconds": 1800,
+      "arms": {
+        "wait": {
+          "calls": 240,
+          "exhausted": 0,
+          "metered": 240,
+          "input_tokens": 129547,
+          "cached_tokens": 0,
+          "output_tokens": 12548,
+          "reasoning_tokens": 71
+        },
+        "cerebral": {
+          "calls": 240,
+          "exhausted": 0,
+          "metered": 240,
+          "input_tokens": 129554,
+          "cached_tokens": 0,
+          "output_tokens": 12581,
+          "reasoning_tokens": 110
+        }
+      },
+      "totals": {
+        "calls": 480,
+        "exhausted": 0,
+        "metered": 480,
+        "input_tokens": 259101,
+        "cached_tokens": 0,
+        "output_tokens": 25129,
+        "reasoning_tokens": 181
+      },
+      "estimated_usd": 3.077968
+    }
+  },
+  "totals": {
+    "calls": 984,
+    "exhausted": 0,
+    "metered": 984,
+    "input_tokens": 520742,
+    "cached_tokens": 0,
+    "output_tokens": 51258,
+    "reasoning_tokens": 418
+  },
+  "estimated_usd": 6.216256
+}

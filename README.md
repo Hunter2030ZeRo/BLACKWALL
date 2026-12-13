@@ -149,6 +149,8 @@ target/release/blackwall serve examples/dashboard.json ./run/control.sock
 
 [P0 객체·필드 계약](docs/semantic.md#p0-경로별-객체필드-계약)은 읽기와 쓰기를 분리합니다. 허용한 JSON 키와 타입, 필수 값, 문자열·배열 크기를 검사하며 성공·오류 응답은 각자 다른 규격을 지정할 수 있습니다. 새 읽기 객체는 기존 거부 대상과 접두부가 같아도 제한된 재검사 기회를 얻습니다. 실제 접근 권한은 매번 서비스가 결정합니다.
 
+[OpenAI Astra 30분 비교](benchmarks/2026-12-13-p0-api/README.md)에서 P0 읽기 경로의 선제 차단은 Reflex 단독 0/900건, 판단 대기 보호 91/900건, 연장 허용 87/900건이었습니다. 수정본에서는 모델이 정책 연장을 제안하지 않았습니다. 정상 오탐은 각 0/4,460건이었고 별도 시험에서 확인한 다른 그룹으로의 잘못된 제한을 수정했습니다. 이전 CUDA Qwen의 연장 허용 조건은 354/900건이었습니다. 정책·공급자·대기 시간이 모두 바뀌어 이 차이만으로 모델 성능을 비교할 수 없습니다.
+
 [관측용 P0 예제](examples/semantic-p0.json) · [기존 설정 예제](examples/semantic.json) · [첫 CUDA Qwen 비교 시험](benchmarks/2026-12-12-semantic/README.md) · [조사 중 보호 유지와 오탐 재시험](benchmarks/2026-12-12-session-review/README.md) · [동일 세션 30분 혼합 시험](benchmarks/2026-12-12-session-soak/README.md)
 
 Reflex는 인증값별 최근 허용 객체 8개와 개별 거부 이력을 독립적으로 관리합니다. Cerebral은 모델 판단 도중과 정책 집행 후에 서비스가 실제로 승인한 업무를 확인하고, 증거가 충분하면 제한 범위를 좁힙니다. [CUDA Qwen 30분 재시험](benchmarks/2026-12-12-session-feedback/README.md)에서 Cerebral 활성화 시 혼합 세션 정상 오탐은 310/860건에서 0/860건으로 줄었고, 이상 요청 차단율도 49.67%에서 39.33%로 낮아졌습니다. 별도 확인에서 거부 객체와 같은 그룹의 새 정상 객체는 차단됐습니다. 운영 적용 전 관측 모드에서 정상 업무의 영향을 확인하세요.
