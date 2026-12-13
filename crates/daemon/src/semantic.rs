@@ -1,6 +1,9 @@
 //! Only bounded JSON objects are inspected. Keep body values out of events.
+mod contract;
+
 use blackwall_event::Violation;
 use blackwall_reflex::sequence::{Object, Shape};
+use contract::Fields;
 use serde::{
     Deserialize, Deserializer,
     de::{self, MapAccess, SeqAccess, Visitor},
@@ -11,8 +14,19 @@ use std::hash::{BuildHasher, RandomState};
 pub const MAX_BODY: u64 = 32 * 1024;
 
 #[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Operation {
+    Read,
+    Write,
+}
+
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rules {
+    operation: Option<Operation>,
+    request_fields: Option<Fields>,
+    response_fields: Option<Fields>,
+    error_fields: Option<Fields>,
     #[serde(default)]
     pub forbid_request: Vec<String>,
     #[serde(default)]
@@ -27,18 +41,42 @@ pub struct Decisions {
     granted_key: String,
 }
 
+fn valid_key(name: &str) -> bool {
+    (1..=64).contains(&name.len()) && !name.chars().any(char::is_control)
+}
+
 impl Rules {
+    pub fn is_read(&self) -> bool {
+        matches!(self.operation, Some(Operation::Read))
+    }
+
+    pub fn is_write(&self) -> bool {
+        matches!(self.operation, Some(Operation::Write))
+    }
+
     pub fn valid(&self) -> bool {
-        let key = |v: &str| (1..=64).contains(&v.len()) && !v.chars().any(char::is_control);
         let fields = self.forbid_request.iter().chain(&self.forbid_response);
         let n = fields.clone().count();
-        (n > 0 || self.decisions.is_some())
+        (self.enabled(false) || self.enabled(true))
             && n <= 32
-            && fields.into_iter().all(|f| key(f))
+            && fields.into_iter().all(|f| valid_key(f))
+            && self
+                .request_fields
+                .as_ref()
+                .is_none_or(|s| s.valid(&self.forbid_request))
+            && self
+                .response_fields
+                .as_ref()
+                .is_none_or(|s| s.valid(&self.forbid_response))
+            && self
+                .error_fields
+                .as_ref()
+                .is_none_or(|s| self.enabled(true) && s.valid(&self.forbid_response))
             && self.decisions.as_ref().is_none_or(|d| {
-                key(&d.object_key)
-                    && key(&d.granted_key)
+                valid_key(&d.object_key)
+                    && valid_key(&d.granted_key)
                     && d.object_key != d.granted_key
+                    && d.compatible(self.request_fields.as_ref(), self.response_fields.as_ref())
                     && !self
                         .forbid_request
                         .iter()
@@ -54,9 +92,9 @@ impl Rules {
     pub fn enabled(&self, response: bool) -> bool {
         self.decisions.is_some()
             || if response {
-                !self.forbid_response.is_empty()
+                self.response_fields.is_some() || !self.forbid_response.is_empty()
             } else {
-                !self.forbid_request.is_empty()
+                self.request_fields.is_some() || !self.forbid_request.is_empty()
             }
     }
 
@@ -66,6 +104,7 @@ impl Rules {
         response: bool,
         hash: &RandomState,
         requested: Option<Object>,
+        success: bool,
     ) -> Result<Inspection, Violation> {
         let Strict(doc) = serde_json::from_slice(bytes).map_err(|_| Violation::InvalidDocument)?;
         if !doc.is_object() {
@@ -76,8 +115,22 @@ impl Rules {
         } else {
             &self.forbid_request
         };
-        if forbidden(&doc, keys) {
+        if !keys.is_empty() && forbidden(&doc, keys) {
             return Err(Violation::ForbiddenField);
+        }
+        if response
+            && !success
+            && let Some(fields) = &self.error_fields
+        {
+            fields.check(&doc)?;
+            return Ok(Inspection::default());
+        }
+        if let Some(fields) = if response {
+            &self.response_fields
+        } else {
+            &self.request_fields
+        } {
+            fields.check(&doc)?;
         }
         let Some(d) = &self.decisions else {
             return Ok(Inspection::default());
@@ -117,6 +170,10 @@ impl Rules {
         } else {
             None
         };
+        if response && !success {
+            // Legacy routes still validate their paired error envelope.
+            return Ok(Inspection::default());
+        }
         Ok(Inspection {
             target: Some(target),
             granted,
@@ -151,7 +208,7 @@ fn forbidden(value: &Value, keys: &[String]) -> bool {
 }
 
 // Reject duplicate keys at every level instead of guessing upstream precedence.
-// Unused non-integer scalars are represented as null. Forward original bytes.
+// Forward original bytes. The parsed document exists only during inspection.
 struct Strict(Value);
 impl<'de> Deserialize<'de> for Strict {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -189,13 +246,168 @@ impl<'de> Visitor<'de> for JsonVisitor {
     fn visit_i64<E>(self, v: i64) -> Result<Strict, E> {
         Ok(Strict(v.into()))
     }
-    fn visit_f64<E>(self, _: f64) -> Result<Strict, E> {
-        Ok(Strict(Value::Null))
+    fn visit_f64<E>(self, v: f64) -> Result<Strict, E> {
+        Ok(Strict(v.into()))
     }
     fn visit_str<E>(self, v: &str) -> Result<Strict, E> {
         Ok(Strict(v.into()))
     }
     fn visit_unit<E>(self) -> Result<Strict, E> {
         Ok(Strict(Value::Null))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn rules(config: Value) -> Rules {
+        let rules: Rules = serde_json::from_value(config).unwrap();
+        assert!(rules.valid());
+        rules
+    }
+
+    #[test]
+    fn closed_schema_checks_nested_names_types_and_bounds() {
+        let rules = rules(json!({
+            "operation": "write",
+            "request_fields": {
+                "name": {"type":"string","max_length":3,"required":true},
+                "items": {"type":"array","max_items":1,"items":{
+                    "type":"object","fields":{
+                        "id":{"type":"integer","required":true},
+                        "score":{"type":"number"}
+                    }
+                }}
+            }
+        }));
+        assert!(rules.is_write() && !rules.is_read());
+        assert!(rules.enabled(false) && !rules.enabled(true));
+        let hash = RandomState::new();
+        let inspect = |doc: &str| {
+            rules
+                .inspect(doc.as_bytes(), false, &hash, None, true)
+                .map(|_| ())
+        };
+        assert_eq!(inspect(r#"{"name":"가"}"#), Ok(()));
+        assert_eq!(
+            inspect(r#"{"name":"abc","items":[{"id":2,"score":1.5}]}"#),
+            Ok(())
+        );
+        for doc in [
+            r#"{"name":"ab","extra":3}"#,
+            r#"{"Name":"ab"}"#,
+            r#"{"name":"a","items":[{"id":2,"extra":false}]}"#,
+        ] {
+            assert_eq!(inspect(doc), Err(Violation::ForbiddenField));
+        }
+        for doc in [
+            r#"{}"#,
+            r#"{"name":null}"#,
+            r#"{"name":"가a"}"#,
+            r#"{"name":"a","items":[{}]}"#,
+            r#"{"name":"a","items":[{"id":1},{"id":2}]}"#,
+            r#"{"name":"a","items":[{"id":1,"id":2}]}"#,
+            r#"{"name":"a","items":[{"id":1.5}]}"#,
+            r#"{"name":"a","items":[{"id":1,"score":"1"}]}"#,
+            r#"{"name":"a","items":[1]}"#,
+        ] {
+            assert_eq!(inspect(doc), Err(Violation::InvalidDocument));
+        }
+    }
+
+    #[test]
+    fn only_successes_are_paired_when_errors_have_a_schema() {
+        let rules = rules(json!({
+            "operation":"read",
+            "decisions":{"object_key":"id","granted_key":"ok"},
+            "request_fields":{"id":{"type":"integer","required":true}},
+            "response_fields":{"id":{"type":"integer","required":true},"ok":{"type":"boolean","required":true}},
+            "error_fields":{"reason":{"type":"string","required":true}}
+        }));
+        assert!(rules.is_read() && !rules.is_write());
+        let hash = RandomState::new();
+        let target = rules
+            .inspect(br#"{"id":1}"#, false, &hash, None, true)
+            .unwrap()
+            .target;
+        let response =
+            |doc: &str, success| rules.inspect(doc.as_bytes(), true, &hash, target, success);
+        let ok = response(r#"{"id":1,"ok":false}"#, true).unwrap();
+        assert_eq!(ok.granted, Some(false));
+        assert_eq!(
+            response(r#"{"id":2,"ok":true}"#, true).err(),
+            Some(Violation::ResourceMismatch)
+        );
+        assert_eq!(
+            response(r#"{"id":1,"ok":true}"#, false).err(),
+            Some(Violation::ForbiddenField)
+        );
+        assert_eq!(
+            response(r#"{"reason":"busy"}"#, true).err(),
+            Some(Violation::ForbiddenField)
+        );
+        let error = response(r#"{"reason":"busy"}"#, false).unwrap();
+        assert!(error.target.is_none() && error.granted.is_none());
+    }
+
+    #[test]
+    fn legacy_routes_keep_pairing_and_recursive_forbids() {
+        let rules = rules(json!({
+            "decisions":{"object_key":"id","granted_key":"ok"},
+            "forbid_response":["internal"]
+        }));
+        assert!(!rules.is_read() && !rules.is_write());
+        let hash = RandomState::new();
+        let target = rules
+            .inspect(br#"{"id":"a"}"#, false, &hash, None, true)
+            .unwrap()
+            .target;
+        let error = |doc: &str| rules.inspect(doc.as_bytes(), true, &hash, target, false);
+        assert_eq!(
+            error(r#"{"id":"a","ok":false,"nested":[{"Internal":1}]}"#).err(),
+            Some(Violation::ForbiddenField)
+        );
+        assert_eq!(
+            error(r#"{"id":"b","ok":false}"#).err(),
+            Some(Violation::ResourceMismatch)
+        );
+        assert!(error(r#"{"id":"a","ok":true}"#).unwrap().granted.is_none());
+    }
+
+    #[test]
+    fn invalid_schema_configuration_cannot_start() {
+        assert!(
+            serde_json::from_str::<Rules>(
+                r#"{"request_fields":{"a":{"type":"number"},"a":{"type":"string"}}}"#
+            )
+            .is_err()
+        );
+        let decisions = json!({"object_key":"id","granted_key":"ok"});
+        let mut nested = json!({"type":"number"});
+        for _ in 0..8 {
+            nested = json!({"type":"array","items":nested});
+        }
+        for config in [
+            json!({"operation":"read"}),
+            json!({"operation":"other","request_fields":{}}),
+            json!({"request_fields":{"a":{"type":"string","max_items":1}}}),
+            json!({"request_fields":{"a":{"type":"string","max_length":0}}}),
+            json!({"request_fields":{"a":{"type":"array","max_items":3}}}),
+            json!({"request_fields":{"a":{"type":"object"}}}),
+            json!({"request_fields":{"a":nested}}),
+            json!({"request_fields":{"a":{"type":"object","fields":{"b":{"type":"boolean"}}}},"forbid_request":["B"]}),
+            json!({"request_fields":{"id":{"type":"string"}},"decisions":decisions}),
+            json!({"response_fields":{"id":{"type":"integer","required":true}},"decisions":decisions}),
+            json!({"request_fields":{"id":{"type":"string","required":true}},
+                   "response_fields":{"id":{"type":"integer","required":true},"ok":{"type":"boolean","required":true}},
+                   "decisions":decisions}),
+        ] {
+            assert!(
+                !serde_json::from_value::<Rules>(config.clone()).is_ok_and(|r| r.valid()),
+                "{config}"
+            );
+        }
     }
 }

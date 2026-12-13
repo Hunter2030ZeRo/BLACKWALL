@@ -152,7 +152,15 @@ impl Policy {
         self.reject_excess()
             && !self.critical
             && sequence.distinct_denied_objects >= 3
-            && (sequence.intervening_grants == 0 || (sequence.scoped && sequence.common_family))
+            && match sequence.operation {
+                blackwall_event::Operation::Read => sequence.scoped,
+                blackwall_event::Operation::Write => {
+                    sequence.intervening_grants == 0 && !sequence.scoped
+                }
+                blackwall_event::Operation::Legacy => {
+                    sequence.intervening_grants == 0 || (sequence.scoped && sequence.common_family)
+                }
+            }
             && sequence.span_ms <= 300_000
             && at.checked_add(60_000) == Some(sequence.expires_ms)
     }

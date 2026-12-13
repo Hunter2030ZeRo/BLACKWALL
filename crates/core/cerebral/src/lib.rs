@@ -15,7 +15,7 @@ use tokio::task::JoinSet;
 #[cfg(feature = "http")]
 mod http;
 #[cfg(feature = "http")]
-pub use http::Config;
+pub use http::{ApiUsage, Config};
 
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -299,6 +299,8 @@ pub enum Phase {
 
 #[derive(Clone)]
 pub struct Coordinator {
+    #[cfg(feature = "http")]
+    usage: ApiUsage,
     planner: Backend,
     workers: BTreeMap<Role, Backend>,
     timeout: Duration,
@@ -322,7 +324,12 @@ async fn ask<T: DeserializeOwned>(
     context: Value,
     schema: Value,
 ) -> Result<T, Failure> {
-    let evidence = if context["incident"]["trigger"] == "sequence" {
+    let sequence = &context["incident"]["sequence"];
+    let evidence = if sequence["operation"] == "read" {
+        "One credential and read route. Three distinct upstream denials. Bounded guard: trigger retries and recent grants still go to the service. Fresh reads get one upstream recheck per second, one at a time. A further denial temporarily slows new reads sharing that group. Names never prove permission. Weigh both mixed use and actual recheck outcomes. Blocks have unknown outcomes. Previous effects are context only."
+    } else if sequence["operation"] == "write" {
+        "One credential and write route. Three distinct upstream denials. Mixed evidence is observe only. Only trigger retries or recent grants on this same write route are rechecked during a guard. No replay. Blocks have unknown outcomes."
+    } else if context["incident"]["trigger"] == "sequence" {
         "One credential, one route. Upstream JSON denials persist across unrelated grants. \
          Guards target new objects until recovery or expiry. Reflex permits retries of trigger objects, \
          upstream rechecks of recently granted objects and one different ID shape for consistent shapes. \
@@ -397,6 +404,8 @@ async fn assess(
 impl Coordinator {
     pub fn new(planner: Backend, workers: BTreeMap<Role, Backend>, timeout: Duration) -> Self {
         Self {
+            #[cfg(feature = "http")]
+            usage: ApiUsage::default(),
             planner,
             workers,
             timeout,
@@ -580,6 +589,7 @@ mod tests {
             distinct_denied_objects: 3,
             intervening_grants: 0,
             common_family: true,
+            operation: blackwall_event::Operation::Legacy,
             scoped: false,
             span_ms: 10_000,
             expires_ms: 70_000,

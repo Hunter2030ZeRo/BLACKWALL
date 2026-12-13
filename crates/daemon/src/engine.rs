@@ -104,7 +104,14 @@ impl Engine {
                 reflex,
                 sequences: routes
                     .iter()
-                    .map(|_| sequence::Tracker::default())
+                    .map(|r| {
+                        use blackwall_event::Operation;
+                        sequence::Tracker::new(match r.semantic.as_ref() {
+                            Some(s) if s.is_read() => Operation::Read,
+                            Some(s) if s.is_write() => Operation::Write,
+                            _ => Operation::Legacy,
+                        })
+                    })
                     .collect(),
                 security: vec![RouteSecurity::default(); routes.len()],
                 guards: routes.iter().map(|_| AccessGuard::default()).collect(),

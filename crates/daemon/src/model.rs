@@ -16,6 +16,7 @@ pub struct Settings {
     allow_rate_limit: bool,
     allow_containment: bool,
     allow_session_guard: bool,
+    review_only: bool,
     review_pressure: bool,
 }
 
@@ -26,6 +27,7 @@ impl Settings {
             allow_rate_limit: config.allow_rate_limit,
             allow_containment: config.allow_containment,
             allow_session_guard: config.allow_session_guard,
+            review_only: config.review_only,
             review_pressure: config.review_pressure,
             coordinator: config.build()?,
         })
@@ -82,10 +84,12 @@ impl Pending {
 #[derive(Serialize)]
 pub struct Status {
     model: String,
+    api_usage: blackwall_cerebral::ApiUsage,
     generation: u64,
     allow_rate_limit: bool,
     allow_containment: bool,
     allow_session_guard: bool,
+    review_only: bool,
     review_pressure: bool,
     started: u64,
     skipped: u64,
@@ -128,6 +132,8 @@ impl Controller {
                 allow_rate_limit: settings.allow_rate_limit,
                 allow_containment: settings.allow_containment,
                 allow_session_guard: settings.allow_session_guard,
+                review_only: settings.review_only,
+                api_usage: settings.coordinator.api_usage(),
                 review_pressure: settings.review_pressure,
                 started: 0,
                 skipped: 0,
@@ -384,6 +390,7 @@ impl Controller {
 
     pub fn supports_session(&self) -> bool {
         self.settings.allow_session_guard
+            && !self.settings.review_only
             && self
                 .status
                 .review

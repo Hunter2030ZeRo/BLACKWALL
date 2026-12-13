@@ -147,7 +147,9 @@ target/release/blackwall serve examples/dashboard.json ./run/control.sock
 
 [JSON 본문 및 세션 분석](docs/semantic.md)은 서비스의 별도 신고 없이 금지 속성, 요청과 응답의 객체 불일치, HTTP 성공 응답 안의 업무상 거부를 검사합니다. 같은 인증값으로 여러 객체에서 접근이 거부되면 Reflex가 새 객체 접근을 일시 제한하고, Cerebral이 무결성 위험과 정상 이용자 영향을 검토합니다. 해당 경로를 사용하는 다른 인증값은 이 제한을 받지 않습니다.
 
-[설정 예제](examples/semantic.json) · [첫 CUDA Qwen 비교 시험](benchmarks/2026-12-12-semantic/README.md) · [조사 중 보호 유지와 오탐 재시험](benchmarks/2026-12-12-session-review/README.md) · [동일 세션 30분 혼합 시험](benchmarks/2026-12-12-session-soak/README.md)
+[P0 객체·필드 계약](docs/semantic.md#p0-경로별-객체필드-계약)은 읽기와 쓰기를 분리합니다. 허용한 JSON 키와 타입, 필수 값, 문자열·배열 크기를 검사하며 성공·오류 응답은 각자 다른 규격을 지정할 수 있습니다. 새 읽기 객체는 기존 거부 대상과 접두부가 같아도 제한된 재검사 기회를 얻습니다. 실제 접근 권한은 매번 서비스가 결정합니다.
+
+[관측용 P0 예제](examples/semantic-p0.json) · [기존 설정 예제](examples/semantic.json) · [첫 CUDA Qwen 비교 시험](benchmarks/2026-12-12-semantic/README.md) · [조사 중 보호 유지와 오탐 재시험](benchmarks/2026-12-12-session-review/README.md) · [동일 세션 30분 혼합 시험](benchmarks/2026-12-12-session-soak/README.md)
 
 Reflex는 인증값별 최근 허용 객체 8개와 개별 거부 이력을 독립적으로 관리합니다. Cerebral은 모델 판단 도중과 정책 집행 후에 서비스가 실제로 승인한 업무를 확인하고, 증거가 충분하면 제한 범위를 좁힙니다. [CUDA Qwen 30분 재시험](benchmarks/2026-12-12-session-feedback/README.md)에서 Cerebral 활성화 시 혼합 세션 정상 오탐은 310/860건에서 0/860건으로 줄었고, 이상 요청 차단율도 49.67%에서 39.33%로 낮아졌습니다. 별도 확인에서 거부 객체와 같은 그룹의 새 정상 객체는 차단됐습니다. 운영 적용 전 관측 모드에서 정상 업무의 영향을 확인하세요.
 
@@ -172,6 +174,8 @@ python3 -B tests/live_model.py examples/cerebral.json
 ### 공급자 선택과 교체
 
 - `chat_completions`는 Chat Completions 호환 응답의 `choices[0].message.content`를, [Ollama](https://docs.ollama.com/api/chat)의 `ollama`는 `message.content`를 사용합니다. 각 프로필은 `format`으로 `schema`(기본), `json`, `prompt`를 지원합니다. 서버의 구조화 출력 지원에 맞춰 선택합니다. 세 방식 모두 수신 후 동일한 타입 검증을 거칩니다.
+- [OpenAI Responses](https://developers.openai.com/api/reference/resources/responses/methods/create/)는 `api: "responses"`와 전체 `/v1/responses` 주소를 사용합니다. [P0 예제](examples/semantic-p0.json)는 표준 처리, 낮은 추론 강도와 `store: false`를 요청합니다. 완료된 응답에서 추론 항목을 건너뛰고 assistant의 단일 텍스트만 검증합니다.
+- `cerebral.max_api_calls`를 지정하면 한 설정 세대의 HTTP 시도 횟수를 제한합니다. 플래너와 모든 워커가 공유하며 호출 실패도 포함됩니다. 재시작하거나 설정을 교체하면 초기화됩니다. `cerebral.api_usage`는 예약한 호출, 한도 초과, 사용량을 보고한 Responses 응답과 토큰 합계를 보여줍니다. 여러 프로세스의 총비용과 공급자 청구액은 별도로 확인합니다.
 - 모델별 Bearer 인증은 `api_key_env`에 환경 변수 이름을 지정하거나 `api_key_secret`에 `/run/secrets/` 아래의 파일 이름을 지정합니다. 두 옵션을 동시에 사용하면 설정 검증에 실패합니다. 원격 주소는 HTTPS로 제한합니다. 숫자 루프백에는 HTTP를 허용합니다. URL의 인증 정보·쿼리·프래그먼트는 거부하고 HTTP 리다이렉트와 환경 프록시는 사용하지 않습니다.
 - `cerebral.workers`에 역할별 프로필을 지정하면 해당 역할의 API와 모델을 별도로 선택할 수 있습니다. 생략한 역할은 플래너 프로필을 따릅니다. 다음은 `cerebral` 안에 추가할 예시입니다.
 
@@ -201,7 +205,7 @@ python3 -B tests/live_model.py examples/cerebral.json
 1. [관측용 외부 API 예제](examples/external-api.json)와 [로컬 예제](examples/cerebral.json)는 `access_routes`에 `POST /login`을 등록합니다. 실제 서비스에 맞춰 메서드와 경로를 지정하세요. 미지정 시 경로별 보호는 꺼집니다.
 2. [집행 예제](examples/access-guard.json)는 로컬 모델과 비중요 서비스용입니다. `enforce`에서 등록한 경로의 반복 401·403에 Reflex가 먼저 대응합니다. 추가 정책은 `policy.agent_limit`과 `cerebral.allow_rate_limit: true`가 모두 필요합니다. 외부 API에도 같은 정책을 쓸 수 있습니다. 배포 전 관측 모드에서 정상 재시도와 공유 IP 영향을 확인하세요.
 3. Cerebral은 2~3개 역할을 병렬 호출합니다. 반복 접근 거부 조사에서는 트래픽과 정상 이용자 영향 검토가 필수입니다. 모델은 관찰·점검·한시적 경로 보호 중 하나와 근거 유형을 제안합니다. Policy가 승인한 경우 Reflex가 같은 사건의 최신 근거를 확인한 뒤 반복 거부된 출발지에만 더 긴 재시도 간격을 적용합니다.
-4. 동시 조사는 1건, 대기 항목은 최대 16건입니다. `interval_ms`는 시작 간 최소 간격(1초~1시간), `timeout_ms`는 전체 조사 제한(250ms~5분)입니다. 한 조사당 모델 호출은 최대 5회이며 호출별 출력은 384토큰을 요청합니다. HTTP 응답 본문은 64 KiB, 모델 메시지는 8 KiB까지 허용합니다.
+4. 동시 조사는 1건, 대기 항목은 최대 16건입니다. `interval_ms`는 시작 간 최소 간격(1초~1시간), `timeout_ms`는 전체 조사 제한(250ms~5분)입니다. 한 조사당 모델 호출은 최대 5회이며 호출별 출력은 기본 384토큰을 요청합니다. Responses에서는 요청 JSON을 12,000바이트로 제한하고 추론을 포함해 출력 최대 1,536토큰을 요청합니다. HTTP 응답 본문은 64 KiB, 모델 메시지는 8 KiB까지 허용합니다.
 5. 기존 과다 요청 실험을 재현하려면 `cerebral.review_pressure: true`를 사용합니다. [30분 부하 시험 도구](tests/soak.py)는 이 옵션을 명시합니다. 해당 경로의 IP 제한은 기존 정책과 초과 표본 재검증을 유지합니다.
 
 [상세한 동작·운영 제약](docs/access-guard.md) · [CUDA Qwen 기능 시험과 병렬 판정 비용](benchmarks/2026-12-12-access-guard/README.md)

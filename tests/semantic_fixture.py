@@ -26,8 +26,10 @@ class Records(Upstream):
 CONFIG = json.loads((ROOT / "examples/semantic.json").read_text())
 
 
-def fixture(mode="enforce", cfg=None, baseline=False, **kwargs):
+def fixture(mode="enforce", cfg=None, baseline=False, p0=False, **kwargs):
     routes = [dict(method="POST", path="/records")] if baseline else CONFIG["access_routes"]
+    if p0:
+        routes = json.loads((ROOT / "examples/semantic-p0.json").read_text())["access_routes"]
     return service(mode, cerebral=cfg, access_routes=routes, handler=Records, **kwargs)
 
 

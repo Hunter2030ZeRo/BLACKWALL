@@ -1,0 +1,89 @@
+{
+  "listener": "127.0.0.1:8080",
+  "upstream": "127.0.0.1:8081",
+  "protected_asset": 1,
+  "access_routes": [
+    {
+      "method": "POST",
+      "path": "/records",
+      "semantic": {
+        "operation": "read",
+        "request_fields": {
+          "record": {
+            "type": "string",
+            "required": true,
+            "max_length": 256
+          }
+        },
+        "response_fields": {
+          "record": {
+            "type": "string",
+            "required": true,
+            "max_length": 256
+          },
+          "granted": {
+            "type": "boolean",
+            "required": true
+          }
+        },
+        "error_fields": {
+          "code": {
+            "type": "string",
+            "required": true,
+            "max_length": 64
+          }
+        },
+        "decisions": {
+          "object_key": "record",
+          "granted_key": "granted"
+        }
+      }
+    }
+  ],
+  "assets": [
+    {
+      "id": 1,
+      "name": "web",
+      "kind": "service"
+    },
+    {
+      "id": 2,
+      "name": "database",
+      "kind": "dependency",
+      "critical": true
+    }
+  ],
+  "dependencies": [
+    {
+      "source": 1,
+      "target": 2
+    }
+  ],
+  "policy": {
+    "mode": "observe",
+    "per_peer": {
+      "per_second": 30,
+      "burst": 60
+    },
+    "overflow": {
+      "per_second": 500,
+      "burst": 1000
+    }
+  },
+  "cerebral": {
+    "planner": {
+      "api": "responses",
+      "endpoint": "https://api.openai.com/v1/responses",
+      "model": "gpt-6.3-astra",
+      "api_key_env": "BLACKWALL_INFERENCE_KEY",
+      "format": "schema"
+    },
+    "interval_ms": 1000,
+    "timeout_ms": 55000,
+    "allow_rate_limit": false,
+    "review_pressure": false,
+    "allow_containment": false,
+    "allow_session_guard": true,
+    "max_api_calls": 300
+  }
+}

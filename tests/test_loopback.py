@@ -66,7 +66,7 @@ class Upstream(http.server.BaseHTTPRequestHandler):
 
 
 @contextlib.contextmanager
-def service(mode, agent=False, unavailable=False, dashboard=False, cerebral=None, started=None, agent_notice=None, access_routes=None, handler=Upstream):
+def service(mode, agent=False, unavailable=False, dashboard=False, cerebral=None, started=None, agent_notice=None, access_routes=None, handler=Upstream, daemon_env=None):
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as upstream:
         thread = threading.Thread(target=upstream.serve_forever, daemon=True)
         thread.start()
@@ -105,7 +105,7 @@ def service(mode, agent=False, unavailable=False, dashboard=False, cerebral=None
                     }
                 config.write_text(json.dumps(data))
                 with subprocess.Popen(
-                    [BLACKWALL, "serve", config, sock], stderr=subprocess.PIPE, text=True
+                    [BLACKWALL, "serve", config, sock], stderr=subprocess.PIPE, text=True, env=daemon_env
                 ) as process:
                     try:
                         line = process.stderr.readline()

@@ -1,5 +1,7 @@
 """Inert simulator: cache isolation, independent decisions and live impact."""
+import contextlib
 import json
+import time
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -16,6 +18,74 @@ def recommend(body, context):
 
 
 class SessionFeedback(unittest.TestCase):
+    def test_read_only_rechecks_then_only_the_extension_arm_installs(self):
+        synthesis = threading.Barrier(3, timeout=5)
+        release = threading.Event()
+        sent = []
+
+        def paused(body, context):
+            sent.append(body)
+            if "reports" in context:
+                synthesis.wait()
+                release.wait(10)
+            return recommend(body, context)
+
+        with models(paused, timeout=15000) as cfg, contextlib.ExitStack() as stack:
+            cfg["planner"].update(api="responses", endpoint=cfg["planner"]["endpoint"].replace(
+                "/chat/completions", "/responses"))
+            clients = []
+            for review_only in (True, False):
+                config = dict(cfg, allow_session_guard=True, review_only=review_only, max_api_calls=4)
+                clients.append(stack.enter_context(fixture(p0=True, cfg=config)))
+            try:
+                for port, _, _ in clients:
+                    for i in range(4):
+                        self.assertEqual(send(port, f"denied-{i}")[0], 200)
+                synthesis.wait()
+                time.sleep(5.15)
+                for port, sock, _ in clients:
+                    self.assertEqual(send(port, "denied-4")[0], 403)
+                    self.assertEqual(snapshot(sock)["sequences"][0]["review_rejected"], 1)
+                    self.assertEqual(send(port, "normal-1")[0], 200)
+            finally:
+                release.set()
+
+            for i, (port, sock, _) in enumerate(clients):
+                final = wait_for(sock, done)
+                model = final["cerebral"]
+                self.assertEqual(model["review_only"], i == 0)
+                self.assertEqual(model["api_usage"], dict(calls=4, metered=4, exhausted=0,
+                    input_tokens=400, output_tokens=120, cached_tokens=80, reasoning_tokens=48))
+                attempt = model["attempts"][-1]
+                self.assertEqual(attempt["action"], "guard_session")
+                self.assertEqual(attempt["outcome"]["result"], ("policy_denied", "session_guarded")[i])
+                self.assertEqual(final["sequences"][0]["extensions"], i)
+                self.assertEqual(send(port, "denied-5")[0], (200, 403)[i])
+                self.assertEqual(snapshot(sock)["sequences"][0]["policy_rejected"], i)
+
+        self.assertEqual(len(sent), 8)
+        for body in sent:
+            self.assertIs(body["store"], False)
+            self.assertEqual(body["text"]["format"]["type"], "json_schema")
+            self.assertEqual(body["max_output_tokens"], 1536)
+            self.assertEqual(json.loads(body["input"][1]["content"])["incident"]["sequence"]["operation"],
+                             "read")
+            for private in ("alpha", "denied-0", "/records", "127.0.0.1"):
+                self.assertNotIn(private, json.dumps(body))
+
+    def test_api_budget_depletion_cannot_extend_a_guard(self):
+        with models(recommend) as cfg:
+            cfg.update(allow_session_guard=True, max_api_calls=1)
+            with fixture(p0=True, cfg=cfg) as (port, sock, _):
+                for i in range(3):
+                    self.assertEqual(send(port, f"denied-{i}")[0], 200)
+                data = wait_for(sock, done)
+                model = data["cerebral"]
+                self.assertEqual(model["api_usage"]["calls"], 1)
+                self.assertGreaterEqual(model["api_usage"]["exhausted"], 1)
+                self.assertEqual((model["failed"], data["sequences"][0]["extensions"]), (1, 0))
+                self.assertIsNone(model["attempts"][-1]["impact"]["installed_ms"])
+
     def test_interleaving_preserves_independent_evidence_and_multiple_grants(self):
         with fixture() as (port, sock, _):
             for obj in ("denied-10", "order-4", "denied-11", "invoice-5", "denied-12"):

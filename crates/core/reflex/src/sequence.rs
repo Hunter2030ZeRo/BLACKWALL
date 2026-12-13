@@ -1,7 +1,7 @@
 //! Per-route correlation of application decisions, independent of HTTP rate and IP.
 mod grants;
 
-use blackwall_event::{Sequence, SessionEffect};
+use blackwall_event::{Operation, Sequence, SessionEffect};
 use serde::Serialize;
 
 const WINDOW: u64 = 300_000;
@@ -46,6 +46,9 @@ struct History {
     scope: bool,
     pending: Option<u64>,
     next_check: u64,
+    // Only a new, paired upstream denial can start this backoff. The
+    // initial three witnesses by themselves never classify a fresh ID.
+    backoff: Option<(Option<u64>, Shape, u64)>,
     conflicting: bool,
 }
 
@@ -124,6 +127,7 @@ pub struct Impact {
 
 #[derive(Default)]
 pub struct Tracker {
+    operation: Operation,
     grants: grants::Grants,
     sets: Vec<[Option<History>; 4]>,
     impacts: Vec<Impact>,
@@ -147,6 +151,13 @@ fn impact(log: &mut [Impact], s: Sequence) -> Option<&mut Impact> {
 }
 
 impl Tracker {
+    pub fn new(operation: Operation) -> Self {
+        Self {
+            operation,
+            ..Self::default()
+        }
+    }
+
     pub fn impact(&self, episode: u64) -> Option<Impact> {
         self.impacts
             .get(index(episode))
@@ -248,7 +259,11 @@ impl Tracker {
         let common_family =
             object.family.is_some() && all.iter().all(|d| d.object.family == object.family);
         let mixed = intervening_grants > 0;
-        let scoped = mixed && common_family && all.iter().all(|d| d.separate);
+        let scoped = match self.operation {
+            Operation::Read => true,
+            Operation::Write => false,
+            Operation::Legacy => mixed && common_family && all.iter().all(|d| d.separate),
+        };
         if mixed && !scoped {
             // Do not let an advisory episode hide a subsequent cluster. Keep
             // every distinct denial since the latest grant for that evidence.
@@ -268,6 +283,7 @@ impl Tracker {
             route,
             episode: self.stats.episodes,
             distinct_denied_objects: 3,
+            operation: self.operation,
             intervening_grants,
             common_family,
             scoped,
@@ -328,19 +344,24 @@ impl Tracker {
         }
         // Reserve before forwarding. A missing/invalid response consumes the
         // remaining budget, as does a denial outside the established family.
-        if h.scope
-            && !h.conflicting
-            && h.other_family(object)
-            && h.pending.is_none()
-            && now >= h.next_check
-        {
+        let recheck = match s.operation {
+            Operation::Read => !h.backoff.is_some_and(|(family, shape, until)| {
+                now < until
+                    && family == object.family
+                    && (family.is_some() || shape == object.shape)
+            }),
+            Operation::Write => false,
+            Operation::Legacy => h.scope && !h.conflicting && h.other_family(object),
+        };
+        if recheck && h.pending.is_none() && now >= h.next_check {
             h.pending = Some(object.id);
             h.next_check = now.saturating_add(1000);
             self.stats.scope_rechecks += 1;
             return Admission::Forward(Some(s));
         }
         let shape = h.denied[0].expect("active evidence").object.shape;
-        if !h.rechecked
+        if s.operation == Operation::Legacy
+            && !h.rechecked
             && shape != object.shape
             && h.denied.iter().flatten().all(|d| d.object.shape == shape)
         {
@@ -404,10 +425,15 @@ impl Tracker {
                     self.stats.scope_granted += 1;
                 } else {
                     self.stats.scope_denied += 1;
+                    if s.operation == Operation::Read {
+                        // Re-open even this group after a short cool-down.
+                        // Keep at most one bucket, independent of cardinality.
+                        h.backoff = Some((object.family, object.shape, now.saturating_add(15_000)));
+                    }
                 }
             }
             if !granted && !h.has(object) {
-                if h.scope && !h.conflicting {
+                if s.operation == Operation::Legacy && h.scope && !h.conflicting {
                     // Never extend a broader policy on an earlier, scoped vote.
                     h.reviewing = false;
                     h.until = h.until.min(s.expires_ms - LIFETIME + INITIAL);
@@ -417,12 +443,12 @@ impl Tracker {
                         a.until_ms = a.until_ms.min(h.until.max(now));
                     }
                 }
-                h.conflicting = true;
+                h.conflicting = s.operation == Operation::Legacy;
                 if let Some(a) = &mut record {
                     a.effect.other_denials = a.effect.other_denials.saturating_add(1);
                 }
             } else if granted
-                && h.other_family(object)
+                && (s.operation == Operation::Read || h.other_family(object))
                 && let Some(a) = &mut record
             {
                 a.effect.other_grants = a.effect.other_grants.saturating_add(1);
@@ -432,7 +458,12 @@ impl Tracker {
             && (h.reviewing || a.installed_ms.is_some())
         {
             self.stats.effect_reviews += 1;
-            if !h.scope && !h.conflicting && s.common_family && should_narrow(s, a.effect) {
+            if s.operation == Operation::Legacy
+                && !h.scope
+                && !h.conflicting
+                && s.common_family
+                && should_narrow(s, a.effect)
+            {
                 h.scope = true;
                 a.effect.narrowed = true;
                 a.narrowed_ms = Some(now);
@@ -534,6 +565,38 @@ mod tests {
         t.observe(0, 1, obj(10), false, 10, true);
         t.observe(0, 1, obj(11), false, 20, true);
         t.observe(0, 1, obj(12), false, 30, true).unwrap()
+    }
+
+    #[test]
+    fn bounded_reads_need_a_live_verdict_and_do_not_assume_names_are_permissions() {
+        let mut t = Tracker::new(Operation::Read);
+        let s = incident(&mut t);
+        assert!(s.scoped && !s.common_family);
+        assert!(t.begin_review(s, 32));
+        let probe = Object {
+            family: Some(4),
+            ..obj(14)
+        };
+        let sibling = Object {
+            family: Some(4),
+            ..obj(15)
+        };
+        assert!(!t.reject(1, probe, 33));
+        assert!(t.reject(1, sibling, 3000)); // in flight, even after the pacing interval
+        assert!(!t.reject(2, sibling, 3000));
+        t.feedback(1, s, 3001, Some((probe, false)), |_, _| false);
+        t.observe(0, 1, probe, false, 3001, true);
+        assert!(t.reject(1, sibling, 3002)); // a new denial outside the original group
+        assert!(!t.reject(1, obj(16), 3003));
+        t.feedback(1, s, 3004, Some((obj(16), true)), |_, _| false);
+        t.observe(0, 1, obj(16), true, 3004, true);
+        assert!(!t.reject(1, obj(16), 3005));
+        assert!(t.reject(1, sibling, 18_000));
+        assert!(!t.reject(1, sibling, 18_001));
+        t.observe(0, 1, obj(10), true, 18_002, true);
+        assert!(!t.extend(s, 18_003));
+        assert!(!t.reject(1, obj(17), 18_004));
+        assert_eq!((t.stats.scope_denied, t.stats.scope_granted), (1, 1));
     }
 
     #[test]

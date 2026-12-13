@@ -20,11 +20,18 @@ def models(reply, timeout=4000, *, bearer=None):
                 self.send_error(401)
                 return
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            context = json.loads(body["messages"][1]["content"])
+            context = json.loads(body["input" if self.path == "/v1/responses" else "messages"][1]["content"])
             content = json.dumps(reply(body, context))
             message = {"content": content}
             if self.path == "/api/chat":
                 data = {"message": message}
+            elif self.path == "/v1/responses":
+                data = dict(status="completed", output=[
+                    dict(type="reasoning"),
+                    dict(type="message", role="assistant", content=[dict(type="output_text", text=content)])],
+                    usage=dict(input_tokens=100, output_tokens=30,
+                               input_tokens_details=dict(cached_tokens=20),
+                               output_tokens_details=dict(reasoning_tokens=12)))
             elif self.path == "/v1/chat/completions":
                 data = {"choices": [{"message": message}]}
             else:

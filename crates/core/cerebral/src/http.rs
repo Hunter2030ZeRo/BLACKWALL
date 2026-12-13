@@ -1,8 +1,9 @@
 use std::{collections::BTreeMap, net::IpAddr, sync::Arc, time::Duration};
 
 use reqwest::{Client, Url, header::HeaderValue, redirect};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use crate::{Backend, Completion, Coordinator, Failure, Prompt, Provider, Role};
 
@@ -20,6 +21,11 @@ pub struct Config {
     pub allow_containment: bool,
     #[serde(default)]
     pub allow_session_guard: bool,
+    /// Keep queue and in-flight protection, disable policy extensions.
+    #[serde(default)]
+    pub review_only: bool,
+    /// Shared by all roles for this configuration generation, including failures.
+    pub max_api_calls: Option<u64>,
     /// Compatibility for the historical pressure-only experiment.
     #[serde(default)]
     pub review_pressure: bool,
@@ -44,6 +50,7 @@ struct Profile {
 #[serde(rename_all = "snake_case")]
 enum Api {
     ChatCompletions,
+    Responses,
     Ollama,
 }
 
@@ -60,7 +67,77 @@ enum Format {
     Prompt,
 }
 
+#[derive(Default, Serialize)]
+struct Counters {
+    calls: AtomicU64,
+    exhausted: AtomicU64,
+    metered: AtomicU64,
+    input_tokens: AtomicU64,
+    cached_tokens: AtomicU64,
+    output_tokens: AtomicU64,
+    reasoning_tokens: AtomicU64,
+}
+
+#[derive(Default, Clone)]
+pub struct ApiUsage {
+    counts: Arc<Counters>,
+    limit: Option<u64>,
+}
+
+impl Serialize for ApiUsage {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.counts.serialize(s)
+    }
+}
+
+impl ApiUsage {
+    fn reserve(&self) -> Result<(), Failure> {
+        self.counts
+            .calls
+            .try_update(Relaxed, Relaxed, |n| {
+                (n < self.limit.unwrap_or(u64::MAX)).then(|| n + 1)
+            })
+            .map(|_| ())
+            .map_err(|_| {
+                self.counts.exhausted.fetch_add(1, Relaxed);
+                Failure::Unavailable
+            })
+    }
+
+    fn record(&self, usage: &Value) {
+        let (Some(input), Some(output)) = (
+            usage["input_tokens"].as_u64(),
+            usage["output_tokens"].as_u64(),
+        ) else {
+            return;
+        };
+        let c = &self.counts;
+        c.input_tokens.fetch_add(input, Relaxed);
+        c.output_tokens.fetch_add(output, Relaxed);
+        c.cached_tokens.fetch_add(
+            usage["input_tokens_details"]["cached_tokens"]
+                .as_u64()
+                .unwrap_or(0),
+            Relaxed,
+        );
+        c.reasoning_tokens.fetch_add(
+            usage["output_tokens_details"]["reasoning_tokens"]
+                .as_u64()
+                .unwrap_or(0),
+            Relaxed,
+        );
+        c.metered.fetch_add(1, Relaxed);
+    }
+}
+
+impl Coordinator {
+    pub fn api_usage(&self) -> ApiUsage {
+        self.usage.clone()
+    }
+}
+
 struct Http {
+    usage: ApiUsage,
     client: Client,
     profile: Profile,
     auth: Option<HeaderValue>,
@@ -73,21 +150,41 @@ impl Config {
         {
             return Err("cerebral requires timeout_ms 250..300000 and interval_ms 1000..3600000");
         }
+        if self.review_only
+            && (!self.allow_session_guard || self.allow_rate_limit || self.allow_containment)
+        {
+            return Err(
+                "review_only requires session guards without rate or containment authority",
+            );
+        }
+        if self.max_api_calls == Some(0) {
+            return Err("max_api_calls must be positive");
+        }
+        let usage = ApiUsage {
+            limit: self.max_api_calls,
+            ..Default::default()
+        };
         let timeout = Duration::from_millis(self.timeout_ms);
         let client = Client::builder()
             .no_proxy()
+            .retry(reqwest::retry::never())
             .redirect(redirect::Policy::none())
             .timeout(timeout)
             .pool_max_idle_per_host(3)
             .build()
             .map_err(|_| "cannot build inference client")?;
-        let planner = self.planner.connect(&client)?;
+        let planner = self.planner.connect(&client, &usage)?;
         let workers = self
             .workers
             .into_iter()
-            .map(|(role, profile)| Ok((role, profile.connect(&client)?)))
+            .map(|(role, profile)| Ok((role, profile.connect(&client, &usage)?)))
             .collect::<Result<_, &'static str>>()?;
-        Ok(Coordinator::new(planner, workers, timeout))
+        Ok(Coordinator {
+            planner,
+            workers,
+            timeout,
+            usage,
+        })
     }
 }
 
@@ -115,7 +212,7 @@ fn read_secret(name: &str) -> Result<String, &'static str> {
 }
 
 impl Profile {
-    fn connect(self, client: &Client) -> Result<Backend, &'static str> {
+    fn connect(self, client: &Client, usage: &ApiUsage) -> Result<Backend, &'static str> {
         let url = &self.endpoint;
         let local = url
             .host_str()
@@ -165,6 +262,7 @@ impl Profile {
         };
         Ok(Arc::new(Http {
             profile: self,
+            usage: usage.clone(),
             client: client.clone(),
             auth,
         }))
@@ -199,6 +297,22 @@ impl Http {
                 }
                 "/choices/0/message/content"
             }
+            Api::Responses => {
+                let input = body["messages"].take();
+                body = json!({"model":p.model, "input":input, "store":false,
+                    "reasoning":{"effort":"low"}, "max_output_tokens":1536, "service_tier":"default"});
+                match p.format {
+                    Format::Schema => {
+                        body["text"] = json!({"format":{"type":"json_schema","name":"blackwall","strict":true,"schema":prompt.schema}})
+                    }
+                    Format::Json => body["text"] = json!({"format":{"type":"json_object"}}),
+                    Format::Prompt => {}
+                }
+                if body.to_string().len() > 12_000 {
+                    return Err(Failure::Oversize);
+                }
+                ""
+            }
             Api::Ollama => {
                 body["options"] = json!({"num_predict":384});
                 match p.format {
@@ -213,6 +327,7 @@ impl Http {
         if let Some(auth) = &self.auth {
             req = req.header(reqwest::header::AUTHORIZATION, auth);
         }
+        self.usage.reserve()?;
         let mut response = req.send().await.map_err(request_error)?;
         if !response.status().is_success() {
             return Err(Failure::Unavailable);
@@ -225,12 +340,46 @@ impl Http {
             bytes.extend_from_slice(&chunk);
         }
         let payload: Value = serde_json::from_slice(&bytes).map_err(|_| Failure::InvalidOutput)?;
+        if matches!(p.api, Api::Responses) {
+            self.usage.record(&payload["usage"]);
+            return response_text(&payload);
+        }
         payload
             .pointer(pointer)
             .and_then(Value::as_str)
             .map(str::to_owned)
             .ok_or(Failure::InvalidOutput)
     }
+}
+
+fn response_text(payload: &Value) -> Result<String, Failure> {
+    if payload["status"] != "completed" {
+        return Err(Failure::InvalidOutput);
+    }
+    let mut answer = None;
+    for item in payload["output"].as_array().ok_or(Failure::InvalidOutput)? {
+        if item["type"] == "reasoning" {
+            continue;
+        }
+        if item["type"] != "message" || item["role"] != "assistant" || answer.is_some() {
+            return Err(Failure::InvalidOutput);
+        }
+        let [part] = item["content"]
+            .as_array()
+            .ok_or(Failure::InvalidOutput)?
+            .as_slice()
+        else {
+            return Err(Failure::InvalidOutput);
+        };
+        if part["type"] != "output_text" {
+            return Err(Failure::InvalidOutput);
+        }
+        answer = part["text"].as_str();
+        if answer.is_none() {
+            return Err(Failure::InvalidOutput);
+        }
+    }
+    answer.map(str::to_owned).ok_or(Failure::InvalidOutput)
 }
 
 fn request_error(error: reqwest::Error) -> Failure {
@@ -246,6 +395,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn generation_budget_is_shared_even_when_an_api_call_fails() {
+        let budget = ApiUsage {
+            limit: Some(2),
+            ..Default::default()
+        };
+        let worker = budget.clone();
+        budget.reserve().unwrap();
+        worker.reserve().unwrap();
+        assert_eq!(worker.reserve(), Err(Failure::Unavailable));
+        worker.record(&json!({"input_tokens":9,"output_tokens":4,
+            "input_tokens_details":{"cached_tokens":2},"output_tokens_details":{"reasoning_tokens":3}}));
+        assert_eq!(
+            serde_json::to_value(&budget).unwrap(),
+            json!({"calls":2,"metered":1,
+            "exhausted":1,"input_tokens":9,"cached_tokens":2,"output_tokens":4,"reasoning_tokens":3})
+        );
+    }
+
+    #[test]
+    fn responses_require_one_complete_assistant_answer() {
+        let mut response = json!({"status":"completed","output":[{"type":"reasoning"},
+          {"type":"message","role":"assistant","content":[{"type":"output_text","text":"{}"}]}]});
+        assert_eq!(response_text(&response).unwrap(), "{}");
+        response["status"] = json!("incomplete");
+        assert!(response_text(&response).is_err());
+        response["status"] = json!("completed");
+        response["output"][1]["content"][0]["type"] = json!("refusal");
+        assert!(response_text(&response).is_err());
+        response["output"][1]["content"][0]["type"] = json!("output_text");
+        let duplicate = response["output"][1].clone();
+        response["output"].as_array_mut().unwrap().push(duplicate);
+        assert!(response_text(&response).is_err());
+    }
+
+    #[test]
     fn secret_names_cannot_select_host_paths_or_override_an_environment_key() {
         for name in ["", "..", "/etc/shadow", "a/b", "x\ny"] {
             assert_eq!(
@@ -259,7 +443,7 @@ mod tests {
         }))
         .unwrap();
         assert!(matches!(
-            profile.connect(&Client::new()),
+            profile.connect(&Client::new(), &ApiUsage::default()),
             Err("choose either api_key_env or api_key_secret")
         ));
     }

@@ -82,9 +82,11 @@ impl Proxy {
         rules: &semantic::Rules,
         headers: &HeaderMap,
         body: Incoming,
-        response: bool,
+        status: Option<StatusCode>,
         requested: Option<blackwall_reflex::sequence::Object>,
     ) -> Result<(ProxyBody, Inspection), Response<ProxyBody>> {
+        let response = status.is_some();
+        let success = status.is_none_or(|s| s.is_success());
         let enforce = self.engine.policy.reject_excess();
         let record = |violation| {
             self.engine.violation(ContractViolation {
@@ -136,7 +138,7 @@ impl Proxy {
             return Err(rejection());
         };
         let bytes = collected.to_bytes();
-        let result = match rules.inspect(&bytes, response, &self.hash, requested) {
+        let result = match rules.inspect(&bytes, response, &self.hash, requested, success) {
             Ok(info) => info,
             Err(v) => {
                 record(v);
@@ -303,7 +305,7 @@ impl Proxy {
             && rules.enabled(false)
         {
             let (body, parsed) = match self
-                .inspect(r, rules, &parts.headers, body, false, None)
+                .inspect(r, rules, &parts.headers, body, None, None)
                 .await
             {
                 Ok(data) => data,
@@ -397,7 +399,14 @@ impl Proxy {
                         StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED
                     ) {
                     let (body, parsed) = match self
-                        .inspect(r, rules, &parts.headers, body, true, requested)
+                        .inspect(
+                            r,
+                            rules,
+                            &parts.headers,
+                            body,
+                            Some(parts.status),
+                            requested,
+                        )
                         .await
                     {
                         Ok(data) => data,

@@ -112,6 +112,16 @@ pub struct Signal {
     pub kind: SignalKind,
 }
 
+/// Explicit operation semantics are per route, never inferred from a request.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Operation {
+    #[default]
+    Legacy,
+    Read,
+    Write,
+}
+
 /// Local correlation identifiers and body contents never enter the event graph.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Sequence {
@@ -122,7 +132,8 @@ pub struct Sequence {
     pub intervening_grants: u32,
     /// The denied IDs share a structured family. The family key stays in Reflex.
     pub common_family: bool,
-    /// The guard was restricted to that family at episode creation.
+    pub operation: Operation,
+    /// Bounded read rechecks, or the legacy family-specific guard.
     pub scoped: bool,
     pub span_ms: u64,
     pub expires_ms: u64,
