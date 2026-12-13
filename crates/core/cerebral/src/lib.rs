@@ -326,7 +326,7 @@ async fn ask<T: DeserializeOwned>(
 ) -> Result<T, Failure> {
     let sequence = &context["incident"]["sequence"];
     let evidence = if sequence["operation"] == "read" {
-        "One credential and read route. Three distinct upstream denials. Bounded guard: trigger retries and recent grants still go to the service. Fresh reads get one upstream recheck per second, one at a time. A further denial temporarily slows new reads sharing that group. Names never prove permission. Weigh both mixed use and actual recheck outcomes. Blocks have unknown outcomes. Previous effects are context only."
+        "One credential and read route. Three distinct upstream denials. Bounded guard: trigger retries and recent grants still go to the service. Fresh reads get one upstream recheck per second, one at a time. Only a fourth denial in the same structured group as all three triggers slows fresh reads of that group for 15 seconds. Other groups and opaque IDs keep ordinary rechecks. Names never prove permission. Weigh both mixed use and actual recheck outcomes. Blocks have unknown outcomes. Previous effects are context only."
     } else if sequence["operation"] == "write" {
         "One credential and write route. Three distinct upstream denials. Mixed evidence is observe only. Only trigger retries or recent grants on this same write route are rechecked during a guard. No replay. Blocks have unknown outcomes."
     } else if context["incident"]["trigger"] == "sequence" {

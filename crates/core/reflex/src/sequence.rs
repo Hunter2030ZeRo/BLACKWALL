@@ -46,9 +46,8 @@ struct History {
     scope: bool,
     pending: Option<u64>,
     next_check: u64,
-    // Only a new, paired upstream denial can start this backoff. The
-    // initial three witnesses by themselves never classify a fresh ID.
-    backoff: Option<(Option<u64>, Shape, u64)>,
+    // Only a fourth denial in the same structured group can start this clock.
+    family_until: u64,
     conflicting: bool,
 }
 
@@ -69,6 +68,11 @@ impl History {
             }
         }
         self.denied.iter().any(Option::is_some)
+    }
+
+    fn same_family(&self, object: Object) -> bool {
+        self.incident.is_some_and(|s| s.common_family)
+            && self.denied[0].is_some_and(|d| d.object.family == object.family)
     }
 
     fn other_family(&self, object: Object) -> bool {
@@ -342,14 +346,10 @@ impl Tracker {
             self.stats.prior_grant_rechecks += 1;
             return Admission::Forward(Some(s));
         }
-        // Reserve before forwarding. A missing/invalid response consumes the
-        // remaining budget, as does a denial outside the established family.
+        // Reserve before forwarding. A missing/invalid response leaves the
+        // slot occupied. A fresh denial cannot transfer a hold to another group.
         let recheck = match s.operation {
-            Operation::Read => !h.backoff.is_some_and(|(family, shape, until)| {
-                now < until
-                    && family == object.family
-                    && (family.is_some() || shape == object.shape)
-            }),
+            Operation::Read => now >= h.family_until || !h.same_family(object),
             Operation::Write => false,
             Operation::Legacy => h.scope && !h.conflicting && h.other_family(object),
         };
@@ -425,10 +425,8 @@ impl Tracker {
                     self.stats.scope_granted += 1;
                 } else {
                     self.stats.scope_denied += 1;
-                    if s.operation == Operation::Read {
-                        // Re-open even this group after a short cool-down.
-                        // Keep at most one bucket, independent of cardinality.
-                        h.backoff = Some((object.family, object.shape, now.saturating_add(15_000)));
+                    if s.operation == Operation::Read && h.same_family(object) {
+                        h.family_until = now.saturating_add(15_000);
                     }
                 }
             }
@@ -586,17 +584,49 @@ mod tests {
         assert!(!t.reject(2, sibling, 3000));
         t.feedback(1, s, 3001, Some((probe, false)), |_, _| false);
         t.observe(0, 1, probe, false, 3001, true);
-        assert!(t.reject(1, sibling, 3002)); // a new denial outside the original group
-        assert!(!t.reject(1, obj(16), 3003));
-        t.feedback(1, s, 3004, Some((obj(16), true)), |_, _| false);
-        t.observe(0, 1, obj(16), true, 3004, true);
-        assert!(!t.reject(1, obj(16), 3005));
-        assert!(t.reject(1, sibling, 18_000));
-        assert!(!t.reject(1, sibling, 18_001));
+        assert!(!t.reject(1, sibling, 3002)); // no hold from an unrelated denial
+        t.feedback(1, s, 3004, Some((sibling, true)), |_, _| false);
+        t.observe(0, 1, sibling, true, 3004, true);
+        assert!(!t.reject(1, sibling, 3005)); // exact prior grant
+        assert!(t.reject(1, obj(17), 3006)); // still paced
         t.observe(0, 1, obj(10), true, 18_002, true);
         assert!(!t.extend(s, 18_003));
         assert!(!t.reject(1, obj(17), 18_004));
         assert_eq!((t.stats.scope_denied, t.stats.scope_granted), (1, 1));
+    }
+
+    #[test]
+    fn only_a_corroborated_group_has_a_backoff_and_it_does_not_move() {
+        for shape in [Shape::Integer, Shape::Mixed] {
+            for family in [None, Some(7)] {
+                let object = |id| Object { id, shape, family };
+                let mut t = Tracker::new(Operation::Read);
+                t.observe(0, 1, object(1), false, 1, true);
+                t.observe(0, 1, object(2), false, 2, true);
+                let s = t.observe(0, 1, object(3), false, 3, true).unwrap();
+                assert!(t.begin_review(s, 4));
+                assert!(!t.reject(1, object(4), 5));
+                t.feedback(1, s, 6, Some((object(4), false)), |_, _| false);
+                let other = Object {
+                    family: Some(9),
+                    ..object(5)
+                };
+                assert!(!t.reject(1, other, 1005));
+                t.feedback(1, s, 1006, Some((other, false)), |_, _| false);
+                assert!(!t.reject(1, Object { id: 6, ..other }, 2005));
+                t.feedback(
+                    1,
+                    s,
+                    2006,
+                    Some((Object { id: 6, ..other }, true)),
+                    |_, _| false,
+                );
+                assert_eq!(t.reject(1, object(7), 15_005), family.is_some());
+                if family.is_some() {
+                    assert!(!t.reject(1, object(7), 15_006));
+                }
+            }
+        }
     }
 
     #[test]

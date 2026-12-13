@@ -41,6 +41,9 @@ def check():
     require(results["other_credential"]["same_group_normal"]["granted"] is True
             and results["other_credential"]["other_group_denied"]["granted"] is False,
             "control mismatch")
+    require(results["same_group_normal"]["granted"] is True and
+            results["other_group_denied"]["granted"] is False and
+            results["normal_after_denial"]["granted"] is True, "read scope transferred to another group")
     require(results["trigger_recovered"]["granted"] and results["normal_after_recovery"]["granted"],
             "missing recovery")
     return results
