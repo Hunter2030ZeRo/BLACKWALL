@@ -211,6 +211,7 @@ impl StateGraph {
         let state = self.current.get_mut(&signal.asset)?;
         match signal.kind {
             SignalKind::Sequence(_)
+            | SignalKind::Workflow(_)
             | SignalKind::Access(_)
             | SignalKind::Security(_)
             | SignalKind::Contract(_) => {}

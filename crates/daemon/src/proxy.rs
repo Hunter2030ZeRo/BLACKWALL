@@ -83,7 +83,7 @@ impl Proxy {
         headers: &HeaderMap,
         body: Incoming,
         status: Option<StatusCode>,
-        requested: Option<blackwall_reflex::sequence::Object>,
+        requested: Option<&Inspection>,
     ) -> Result<(ProxyBody, Inspection), Response<ProxyBody>> {
         let response = status.is_some();
         let success = status.is_none_or(|s| s.is_success());
@@ -300,6 +300,7 @@ impl Proxy {
             .filter(|v| !v.is_empty() && auth.next().is_none())
             .map(|v| self.hash.hash_one(v.as_bytes()));
         let mut requested = None;
+        let mut reservation = None;
         let mut receipt = None;
         let body = if let Some((r, rules)) = semantic
             && rules.enabled(false)
@@ -311,8 +312,7 @@ impl Proxy {
                 Ok(data) => data,
                 Err(response) => return response,
             };
-            requested = parsed.target;
-            if let (Some(session), Some(target)) = (session, requested) {
+            if let (Some(session), Some(target)) = (session, parsed.target) {
                 use blackwall_reflex::sequence::Admission;
                 match self.engine.admit_object(r, session, target) {
                     Admission::Forward(episode) => receipt = episode,
@@ -322,6 +322,36 @@ impl Proxy {
                     }
                 }
             }
+            if let Some(spec) = &rules.workflow {
+                let request = session.and_then(|session| {
+                    let proof = parsed.proof?;
+                    Some(blackwall_reflex::workflow::Request {
+                        session,
+                        object: parsed.target?.id,
+                        step: spec.step,
+                        key: proof.key,
+                        payload: proof.payload,
+                    })
+                });
+                match self.engine.begin_workflow(r, spec, request) {
+                    Ok(guard) => reservation = Some(guard),
+                    Err(reason) => {
+                        use crate::engine::WorkflowRejection;
+                        self.engine.rejected();
+                        return match reason {
+                            WorkflowRejection::Busy => reply(
+                                StatusCode::TOO_MANY_REQUESTS,
+                                "Workflow capacity exhausted\n",
+                            ),
+                            WorkflowRejection::Conflict => reply(
+                                StatusCode::CONFLICT,
+                                "Workflow transition conflicts with completed work\n",
+                            ),
+                        };
+                    }
+                }
+            }
+            requested = Some(parsed);
             body
         } else {
             DataBody(body).boxed_unsync()
@@ -405,7 +435,7 @@ impl Proxy {
                             &parts.headers,
                             body,
                             Some(parts.status),
-                            requested,
+                            requested.as_ref(),
                         )
                         .await
                     {
@@ -416,6 +446,10 @@ impl Proxy {
                         && let (Some(session), Some(target), Some(granted)) =
                             (session, parsed.target, parsed.granted)
                     {
+                        if let Some(guard) = &mut reservation {
+                            guard.granted = Some(granted);
+                        }
+                        drop(reservation.take());
                         self.engine.decision(r, session, target, granted, receipt);
                     }
                     body

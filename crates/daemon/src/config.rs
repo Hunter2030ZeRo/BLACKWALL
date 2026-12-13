@@ -215,6 +215,9 @@ impl Compiled {
         }) {
             return Err(invalid("invalid semantic rules, route contract (media_type or max_bytes 1..16777216) or containment_ms outside 6000..60000").into());
         }
+        if !valid_workflows(&parsed.access_routes) {
+            return Err(invalid("workflow requires contiguous flow IDs and 2..8 distinct ordered write steps with matching object and key fields").into());
+        }
         let policy = Policy::compile(parsed.policy, protected.critical).map_err(invalid)?;
         let reflex = Reflex::new(policy, parsed.limits.peer_sets).map_err(invalid)?;
         let graph = StateGraph::new(graph, parsed.limits.event_capacity).map_err(invalid)?;
@@ -246,4 +249,26 @@ impl Compiled {
 
 fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
+}
+
+fn valid_workflows(routes: &[AccessRoute]) -> bool {
+    let mut groups = std::collections::BTreeMap::new();
+    for route in routes {
+        let Some(rules) = &route.semantic else {
+            continue;
+        };
+        let Some(w) = &rules.workflow else { continue };
+        let (first, steps) = groups.entry(w.flow).or_insert((rules, 0u16));
+        let bit = 1u16 << w.step;
+        if route.method == "GET" || *steps & bit != 0 || !rules.compatible_flow(first) {
+            return false;
+        }
+        *steps |= bit;
+    }
+    groups
+        .into_iter()
+        .enumerate()
+        .all(|(idx, (flow, (_, mask)))| {
+            idx == flow as usize && mask >= 3 && (mask & (mask + 1)) == 0
+        })
 }

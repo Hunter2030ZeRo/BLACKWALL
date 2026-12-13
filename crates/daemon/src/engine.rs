@@ -1,3 +1,6 @@
+mod workflow;
+pub(crate) use workflow::Rejection as WorkflowRejection;
+
 use std::collections::VecDeque;
 use std::net::IpAddr;
 use std::sync::Mutex;
@@ -58,6 +61,7 @@ pub(crate) struct Engine {
     routes: Vec<crate::config::AccessRoute>,
     epoch: Instant,
     fast: Mutex<FastPath>,
+    workflows: Mutex<workflow::State>,
     forwarded: AtomicU64,
     rejected: AtomicU64,
     dropped: AtomicU64,
@@ -100,6 +104,7 @@ impl Engine {
             queue,
             notices,
             epoch: Instant::now(),
+            workflows: workflow::State::new(&routes),
             fast: Mutex::new(FastPath {
                 reflex,
                 sequences: routes
@@ -646,6 +651,8 @@ pub(crate) fn spawn(
                             access_guards: Vec<GuardStats>,
                             route_security: Vec<RouteSecurity>,
                             sequences: Vec<sequence::Stats>,
+                            workflows: Vec<blackwall_reflex::workflow::Stats>,
+                            workflow_limits: Vec<workflow::Limit>,
                             agents: &'a [blackwall_reflex::AgentStatus],
                             cerebral: Option<&'a model::Status>,
                             activity: Vec<ActivityPoint>,
@@ -657,9 +664,11 @@ pub(crate) fn spawn(
                                 let fast = engine.fast.lock().expect("fast path lock");
                                 controller.refresh_impacts(&fast.sequences);
                             }
+                            let (workflows, workflow_limits) = engine.workflow_snapshot();
                             let status = Status {
                                 #[cfg(feature = "soak-attribution")]
                                 soak_attribution: true,
+                                workflows, workflow_limits,
                                 protected_asset: engine.asset,
                                 policy: engine.policy.rules(),
                                 metrics: engine.metrics(),

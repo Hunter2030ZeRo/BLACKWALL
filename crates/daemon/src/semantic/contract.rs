@@ -76,6 +76,10 @@ impl Fields {
         })
     }
 
+    pub(super) fn required_string(&self, key: &str) -> bool {
+        self.required_kind(key) == Some(Kind::String)
+    }
+
     fn required_kind(&self, key: &str) -> Option<Kind> {
         self.0.get(key).filter(|f| f.required).map(|f| f.kind)
     }

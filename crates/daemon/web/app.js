@@ -153,6 +153,16 @@ function renderAgentList() {
     row.append(icon("shield"), text, tag(s.extensions + " extensions", s.untracked ? "warn" : ""));
     byId("agent-list").append(row);
   }
+  for (const [index, s] of (snapshot?.workflows ?? []).entries()) {
+    const row = element("li", undefined, "agent-row");
+    const text = element("div");
+    text.append(element("strong", "Workflow " + index + " · " + s.completed + " confirmed steps"),
+      element("p", s.retries + " retries · " + s.duplicates + " duplicates · " +
+        s.conflicts + " key conflicts · " + s.out_of_order + " out of order · " +
+        s.unconfirmed + " unconfirmed · " + s.untracked + " untracked"));
+    row.append(icon("layers"), text, tag(s.rejected + " blocked", s.untracked || s.unconfirmed ? "warn" : ""));
+    byId("agent-list").append(row);
+  }
   renderModel(snapshot?.cerebral);
 }
 function renderModel(state) {
@@ -209,6 +219,12 @@ function renderModel(state) {
 function eventType(record) { return record.signal?.kind ?? record.type; }
 function eventInfo(record) {
   const kind = eventType(record);
+  if (kind === "workflow") {
+    const s = record.signal;
+    return ["Workflow " + s.flow + " · episode " + s.episode + " · " +
+      s.duplicates + " duplicates · " + s.conflicts + " key conflicts · " +
+      s.out_of_order + " out of order", s.enforcing ? "blocked" : "observed"];
+  }
   if (kind === "sequence") {
     const s = record.signal;
     return ["Route " + s.route + " · session episode " + s.episode + " · " +

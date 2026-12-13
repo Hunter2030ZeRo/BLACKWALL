@@ -22,7 +22,17 @@ enum Operation {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct Workflow {
+    pub flow: u8,
+    pub step: u8,
+    key_field: String,
+    pub max_in_flight: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Rules {
+    pub workflow: Option<Workflow>,
     operation: Option<Operation>,
     request_fields: Option<Fields>,
     response_fields: Option<Fields>,
@@ -58,6 +68,23 @@ impl Rules {
         let fields = self.forbid_request.iter().chain(&self.forbid_response);
         let n = fields.clone().count();
         (self.enabled(false) || self.enabled(true))
+            && self.workflow.as_ref().is_none_or(|w| {
+                self.is_write()
+                    && w.flow < 8
+                    && (w.step as usize) < blackwall_reflex::workflow::MAX_STEPS
+                    && (1..=4096).contains(&w.max_in_flight)
+                    && self.decisions.as_ref().is_some_and(|d| {
+                        w.key_field != d.object_key && w.key_field != d.granted_key
+                    })
+                    && self
+                        .request_fields
+                        .as_ref()
+                        .is_some_and(|f| f.required_string(&w.key_field))
+                    && self
+                        .response_fields
+                        .as_ref()
+                        .is_some_and(|f| f.required_string(&w.key_field))
+            })
             && n <= 32
             && fields.into_iter().all(|f| valid_key(f))
             && self
@@ -89,6 +116,20 @@ impl Rules {
             })
     }
 
+    // A flow describes exactly one immutable chain, not a set of aliases.
+    // Require a common object representation and idempotency field across steps.
+    pub fn compatible_flow(&self, other: &Self) -> bool {
+        let identity = |r: &Self| {
+            let key = &r.decisions.as_ref()?.object_key;
+            Some(r.request_fields.as_ref()?.required_string(key))
+        };
+        self.workflow.as_ref().map(|w| &w.key_field)
+            == other.workflow.as_ref().map(|w| &w.key_field)
+            && self.decisions.as_ref().map(|d| &d.object_key)
+                == other.decisions.as_ref().map(|d| &d.object_key)
+            && identity(self) == identity(other)
+    }
+
     pub fn enabled(&self, response: bool) -> bool {
         self.decisions.is_some()
             || if response {
@@ -103,7 +144,7 @@ impl Rules {
         bytes: &[u8],
         response: bool,
         hash: &RandomState,
-        requested: Option<Object>,
+        requested: Option<&Inspection>,
         success: bool,
     ) -> Result<Inspection, Violation> {
         let Strict(doc) = serde_json::from_slice(bytes).map_err(|_| Violation::InvalidDocument)?;
@@ -158,7 +199,7 @@ impl Rules {
             },
             _ => return Err(Violation::InvalidDocument),
         };
-        if response && requested != Some(target) {
+        if response && requested.and_then(|r| r.target) != Some(target) {
             return Err(Violation::ResourceMismatch);
         }
         let granted = if response {
@@ -174,7 +215,31 @@ impl Rules {
             // Legacy routes still validate their paired error envelope.
             return Ok(Inspection::default());
         }
+        let proof = if let Some(workflow) = &self.workflow {
+            let key = doc
+                .get(&workflow.key_field)
+                .and_then(Value::as_str)
+                .filter(|s| (1..=128).contains(&s.len()) && !s.trim().is_empty())
+                .ok_or(Violation::InvalidDocument)?;
+            let key = hash.hash_one((3_u8, key));
+            if response {
+                if requested.and_then(|r| r.proof).map(|p| p.key) != Some(key) {
+                    return Err(Violation::ResourceMismatch);
+                }
+                None
+            } else {
+                // Hash the parsed JSON tree so whitespace and map order do not
+                // turn an identical retry into a conflicting request.
+                Some(Proof {
+                    key,
+                    payload: hash.hash_one((4_u8, &doc)),
+                })
+            }
+        } else {
+            None
+        };
         Ok(Inspection {
+            proof,
             target: Some(target),
             granted,
         })
@@ -191,8 +256,15 @@ fn family(hash: &RandomState, value: &str) -> Option<u64> {
     .then(|| hash.hash_one((2_u8, prefix)))
 }
 
+#[derive(Clone, Copy)]
+pub struct Proof {
+    pub key: u64,
+    pub payload: u64,
+}
+
 #[derive(Default)]
 pub struct Inspection {
+    pub proof: Option<Proof>,
     pub target: Option<Object>,
     pub granted: Option<bool>,
 }
@@ -330,10 +402,9 @@ mod tests {
         let hash = RandomState::new();
         let target = rules
             .inspect(br#"{"id":1}"#, false, &hash, None, true)
-            .unwrap()
-            .target;
+            .unwrap();
         let response =
-            |doc: &str, success| rules.inspect(doc.as_bytes(), true, &hash, target, success);
+            |doc: &str, success| rules.inspect(doc.as_bytes(), true, &hash, Some(&target), success);
         let ok = response(r#"{"id":1,"ok":false}"#, true).unwrap();
         assert_eq!(ok.granted, Some(false));
         assert_eq!(
@@ -362,9 +433,8 @@ mod tests {
         let hash = RandomState::new();
         let target = rules
             .inspect(br#"{"id":"a"}"#, false, &hash, None, true)
-            .unwrap()
-            .target;
-        let error = |doc: &str| rules.inspect(doc.as_bytes(), true, &hash, target, false);
+            .unwrap();
+        let error = |doc: &str| rules.inspect(doc.as_bytes(), true, &hash, Some(&target), false);
         assert_eq!(
             error(r#"{"id":"a","ok":false,"nested":[{"Internal":1}]}"#).err(),
             Some(Violation::ForbiddenField)

@@ -93,6 +93,7 @@ pub struct AccessWindow {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SignalKind {
     Sequence(Sequence),
+    Workflow(WorkflowWindow),
     Security(SecurityReport),
     Contract(ContractViolation),
     Access(AccessWindow),
@@ -110,6 +111,21 @@ pub struct Signal {
     pub at_ms: u64,
     #[serde(flatten)]
     pub kind: SignalKind,
+}
+
+/// A bounded summary of confirmed transition conflicts. Identifiers, key
+/// material and request fields are not part of the event or model input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct WorkflowWindow {
+    pub flow: u8,
+    pub route: u8,
+    pub step: u8,
+    pub episode: u64,
+    pub duplicates: u32,
+    pub conflicts: u32,
+    pub out_of_order: u32,
+    pub retries: u32,
+    pub enforcing: bool,
 }
 
 /// Explicit operation semantics are per route, never inferred from a request.

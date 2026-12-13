@@ -99,6 +99,8 @@ pub struct Incident {
     #[serde(skip_serializing_if = "Option::is_none")]
     sequence: Option<Sequence>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    workflow: Option<blackwall_event::WorkflowWindow>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub session_effect: Option<SessionEffect>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub previous_session_effect: Option<SessionEffect>,
@@ -128,6 +130,7 @@ impl Incident {
     pub fn capture(graph: &StateGraph, protected: AssetId, signal: Signal) -> Self {
         let (trigger, peer, rejected) = match signal.kind {
             SignalKind::Sequence(_) => ("sequence", None, false),
+            SignalKind::Workflow(_) => ("workflow", None, false),
             SignalKind::Security(_) => ("security", None, false),
             SignalKind::Contract(_) => ("contract", None, false),
             SignalKind::Access(_) => ("access", None, false),
@@ -156,6 +159,10 @@ impl Incident {
             trigger,
             sequence: match signal.kind {
                 SignalKind::Sequence(s) => Some(s),
+                _ => None,
+            },
+            workflow: match signal.kind {
+                SignalKind::Workflow(w) => Some(w),
                 _ => None,
             },
             session_effect: None,
@@ -325,7 +332,9 @@ async fn ask<T: DeserializeOwned>(
     schema: Value,
 ) -> Result<T, Failure> {
     let sequence = &context["incident"]["sequence"];
-    let evidence = if sequence["operation"] == "read" {
+    let evidence = if context["incident"]["trigger"] == "workflow" {
+        "One credential and configured workflow. Duplicates repeat a confirmed step with a new key. Conflicts reuse a key with different content or step. Out-of-order skips a prerequisite after known progress. Exact retries are separate. An anomaly does not establish that the service committed a change. Only observe or inspect."
+    } else if sequence["operation"] == "read" {
         "One credential and read route. Three distinct upstream denials. Bounded guard: trigger retries and recent grants still go to the service. Fresh reads get one upstream recheck per second, one at a time. Only a fourth denial in the same structured group as all three triggers slows fresh reads of that group for 15 seconds. Other groups and opaque IDs keep ordinary rechecks. Names never prove permission. Weigh both mixed use and actual recheck outcomes. Blocks have unknown outcomes. Previous effects are context only."
     } else if sequence["operation"] == "write" {
         "One credential and write route. Three distinct upstream denials. Mixed evidence is observe only. Only trigger retries or recent grants on this same write route are rechecked during a guard. No replay. Blocks have unknown outcomes."
@@ -364,6 +373,12 @@ async fn assess(
     security: bool,
 ) -> Result<Finding, Failure> {
     let focus = match (access, task.role) {
+        (_, Role::Integrity) if input["incident"]["trigger"] == "workflow" => {
+            "Assess the confirmed transition conflicts and possible impact on business state. Distinguish attempts from completed changes."
+        }
+        (_, Role::Collateral) if input["incident"]["trigger"] == "workflow" => {
+            "Assess benign retry, concurrent client, and client-version explanations. Distinguish exact retries from conflicting inputs."
+        }
         (_, Role::Integrity) if input["incident"]["trigger"] == "sequence" => {
             "Assess risk from distinct object denials within five minutes even at low volume. Weigh mixed use and benign mistakes. Local blocks are not upstream denials."
         }
@@ -453,6 +468,7 @@ impl Coordinator {
         };
         let access = incident.access.is_some();
         let security = incident.sequence.is_some()
+            || incident.workflow.is_some()
             || incident.security.is_some()
             || incident.contract.is_some();
         let task = object(json!({
@@ -461,7 +477,9 @@ impl Coordinator {
         }));
         let plan: Plan = ask(
             &self.planner,
-            if incident.sequence.is_some() {
+            if incident.workflow.is_some() {
+                "Plan a workflow review. Ask integrity about the risk of repeated or skipped steps and collateral about normal retries. Choose these two roles and give each a short question."
+            } else if incident.sequence.is_some() {
                 "Plan a session investigation. Ask integrity about authorization risk across distinct denied objects, and collateral about harm to legitimate use of that credential. Give each a short, specific question. Add dependencies only for an impaired dependency."
             } else { "Plan an investigation. Choose 2 or 3 DISTINCT specialist roles based on the incident. \
              For sequence, security or contract always include integrity and collateral. For access or pressure include traffic and collateral. For access compare coordinated denials against benign retry or service failure. Give each one short, specific question." },
@@ -543,6 +561,8 @@ impl Coordinator {
             &self.planner,
             if incident.sequence.is_some() {
                 "Use guard_session to extend the current guard only with session_guard_ms, elevated integrity risk and low collateral risk. Weigh mixed activity, recheck outcomes and guard scope. Inspect conflicts and uncertainty. Cite evidence."
+            } else if incident.workflow.is_some() {
+                "Review the workflow findings. Recommend observe or inspect only, accounting for confirmed transitions, normal retries and uncertainty. Do not recommend replay."
             } else if security {
                 "Review the security finding and recommend a defensive next step. Inspect contract deviations and uncertain evidence. Only consider hold_route for a trusted report with available hold_remaining_ms, elevated integrity risk, low collateral risk and no impaired dependency. The hold affects every client of one route. State uncertainty."
             } else if access {

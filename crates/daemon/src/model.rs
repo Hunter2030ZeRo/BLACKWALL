@@ -59,6 +59,7 @@ struct Attempt {
     outcome: Option<Execution>,
     #[serde(skip)]
     session: bool,
+    workflow: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     impact: Option<blackwall_reflex::sequence::Impact>,
 }
@@ -74,6 +75,7 @@ impl Pending {
         match self.signal.kind {
             SignalKind::Security(_) => 4,
             SignalKind::Sequence(_) => 3,
+            SignalKind::Workflow(_) => 2,
             SignalKind::Integrity { .. } => 2,
             SignalKind::Access(_) => 1,
             _ => 0,
@@ -280,6 +282,7 @@ impl Controller {
             let eligible = match signal.kind {
                 SignalKind::Security(r) => engine.current_report(r),
                 SignalKind::Sequence(s) => engine.current_sequence(s),
+                SignalKind::Workflow(_) => now.saturating_sub(signal.at_ms) < 60_000,
                 SignalKind::Contract(_) => now.saturating_sub(signal.at_ms) <= 5000,
                 SignalKind::Access(w) => {
                     now.saturating_sub(signal.at_ms) <= 2000 && !engine.guard_active(w.route)
@@ -339,7 +342,10 @@ impl Controller {
         if self.settings.allow_rate_limit
             && !matches!(
                 signal.kind,
-                SignalKind::Sequence(_) | SignalKind::Contract(_) | SignalKind::Security(_)
+                SignalKind::Sequence(_)
+                    | SignalKind::Workflow(_)
+                    | SignalKind::Contract(_)
+                    | SignalKind::Security(_)
             )
         {
             incident.temporary_limit = engine.policy.rules().agent_limit;
@@ -443,6 +449,7 @@ impl Controller {
         let (route, episode) = match finished.signal.kind {
             SignalKind::Access(w) => (Some(w.route), Some(w.episode)),
             SignalKind::Sequence(s) => (Some(s.route), Some(s.episode)),
+            SignalKind::Workflow(w) => (Some(w.route), Some(w.episode)),
             SignalKind::Security(r) => (Some(r.route), Some(r.revision)),
             SignalKind::Contract(v) => (Some(v.route), None),
             _ => (None, None),
@@ -461,6 +468,7 @@ impl Controller {
             failure: finished.result.as_ref().err().copied(),
             outcome: None,
             session: matches!(finished.signal.kind, SignalKind::Sequence(_)),
+            workflow: matches!(finished.signal.kind, SignalKind::Workflow(_)),
             impact: None,
         });
         let review = match finished.result {

@@ -82,6 +82,7 @@ impl Agent for ParallelAgent {
                     SignalKind::Integrity { .. }
                     | SignalKind::Access(_)
                     | SignalKind::Sequence(_)
+                    | SignalKind::Workflow(_)
                     | SignalKind::Security(_)
                     | SignalKind::Contract(_) => None,
                 },
