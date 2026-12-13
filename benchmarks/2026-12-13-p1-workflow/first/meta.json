@@ -1,0 +1,27 @@
+{
+  "seconds": 1800,
+  "ticks_per_second": 100,
+  "expected_per_arm": 5360,
+  "schedule_sha256": "4bbb8c20a24ea1ac6d0db7ac870fed339320c9b5ba90b6152b4bfaffa364bbe2",
+  "workflow_expected_per_arm": 400,
+  "workflow_schedule_sha256": "15c5e99e8f53b6950c26b5f6e40808d988a77b799798c96cbc7514b1f427a634",
+  "arms": [
+    "reflex",
+    "wait",
+    "cerebral"
+  ],
+  "roles": {
+    "reflex": "initial_only",
+    "wait": "review_only",
+    "cerebral": "policy_extension"
+  },
+  "source": "remote_api",
+  "model": "gpt-6.3-astra",
+  "timeout_ms": 55000,
+  "interval_ms": 1000,
+  "max_api_calls": 375,
+  "binary_sha256": "7924424cd19826a26243254c07ecacc645ff7d0e67edff38bb3f385361f5df88",
+  "start_utc": "2026-12-13T14:46:46.768683+00:00",
+  "monotonic_seconds": 1800.031714,
+  "wall_seconds": 1800.031716
+}
