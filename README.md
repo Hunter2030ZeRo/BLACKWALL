@@ -143,6 +143,8 @@ target/release/blackwall serve examples/dashboard.json ./run/control.sock
 
 ## 자체 침해 징후 탐지
 
+[웹 공격 유형별 방어 설계안](docs/web-defense-design.md)은 Reflex가 즉시 처리할 위반, Cerebral이 여러 사건을 묶어 판단할 위험, 서비스와 인프라가 직접 보장할 통제를 구분합니다. 현재 구현 범위와 다음 개발 순서도 정리했습니다.
+
 [JSON 본문 및 세션 분석](docs/semantic.md)은 서비스의 별도 신고 없이 금지 속성, 요청과 응답의 객체 불일치, HTTP 성공 응답 안의 업무상 거부를 검사합니다. 같은 인증값으로 여러 객체에서 접근이 거부되면 Reflex가 새 객체 접근을 일시 제한하고, Cerebral이 무결성 위험과 정상 이용자 영향을 검토합니다. 해당 경로를 사용하는 다른 인증값은 이 제한을 받지 않습니다.
 
 [설정 예제](examples/semantic.json) · [첫 CUDA Qwen 비교 시험](benchmarks/2026-12-12-semantic/README.md) · [조사 중 보호 유지와 오탐 재시험](benchmarks/2026-12-12-session-review/README.md) · [동일 세션 30분 혼합 시험](benchmarks/2026-12-12-session-soak/README.md)
