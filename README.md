@@ -206,6 +206,8 @@ python3 -B tests/live_model.py examples/cerebral.json
 
 **일반적인 요청량 초과는 Reflex가 독립 처리합니다.** Cerebral은 서비스·의존성 무결성 악화, 반복 접근 거부, 응답 규격 위반과 로컬 보안 신고를 조사합니다. 모델이 응답하지 않아도 Reflex의 IP 예산과 초기 보호는 계속 동작합니다.
 
+[읽기 사건 재조사](docs/continuous-read.md)는 경로별로 `continuous_read`를 켜면 동작합니다. 보호 종료 후 서비스가 서로 다른 새 객체의 조회를 다시 거부하면 Reflex가 범위를 확인하고 Cerebral이 이전 예측과 새 근거를 대조합니다. 대시보드에서 장애 경로, 영향 가능성이 있는 서비스 수, 회차별 예측과 집행 결과를 볼 수 있습니다.
+
 1. [관측용 외부 API 예제](examples/external-api.json)와 [로컬 예제](examples/cerebral.json)는 `access_routes`에 `POST /login`을 등록합니다. 실제 서비스에 맞춰 메서드와 경로를 지정하세요. 미지정 시 경로별 보호는 꺼집니다.
 2. [집행 예제](examples/access-guard.json)는 로컬 모델과 비중요 서비스용입니다. `enforce`에서 등록한 경로의 반복 401·403에 Reflex가 먼저 대응합니다. 추가 정책은 `policy.agent_limit`과 `cerebral.allow_rate_limit: true`가 모두 필요합니다. 외부 API에도 같은 정책을 쓸 수 있습니다. 배포 전 관측 모드에서 정상 재시도와 공유 IP 영향을 확인하세요.
 3. Cerebral은 2~3개 역할을 병렬 호출합니다. 반복 접근 거부 조사에서는 트래픽과 정상 이용자 영향 검토가 필수입니다. 모델은 관찰·점검·한시적 경로 보호 중 하나와 근거 유형을 제안합니다. Policy가 승인한 경우 Reflex가 같은 사건의 최신 근거를 확인한 뒤 반복 거부된 출발지에만 더 긴 재시도 간격을 적용합니다.

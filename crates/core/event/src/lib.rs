@@ -153,6 +153,18 @@ pub struct Sequence {
     pub scoped: bool,
     pub span_ms: u64,
     pub expires_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub watch: Option<ReadWatch>,
+}
+
+/// Evidence for another decision within the same absolute episode lifetime.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ReadWatch {
+    pub opened_ms: u64,
+    pub round: u8,
+    pub new_denials: u8,
+    pub same_group: bool,
+    pub intervening_grants: u32,
 }
 
 /// Redacted observations since the episode opened. A local block has no

@@ -79,6 +79,8 @@ pub(crate) struct AccessRoute {
     pub response: Option<Contract>,
     pub semantic: Option<crate::semantic::Rules>,
     pub containment_ms: Option<u64>,
+    #[serde(default)]
+    pub continuous_read: bool,
 }
 
 #[derive(Deserialize)]
@@ -214,6 +216,17 @@ impl Compiled {
                 || r.request.iter().chain(&r.response).any(|c| !c.valid())
         }) {
             return Err(invalid("invalid semantic rules, route contract (media_type or max_bytes 1..16777216) or containment_ms outside 6000..60000").into());
+        }
+        if parsed.access_routes.iter().any(|r| {
+            r.continuous_read
+                && !r
+                    .semantic
+                    .as_ref()
+                    .is_some_and(|s| s.is_read() && s.decisions.is_some())
+        }) {
+            return Err(
+                invalid("continuous_read requires read semantics and service decisions").into(),
+            );
         }
         if !valid_workflows(&parsed.access_routes) {
             return Err(invalid("workflow requires contiguous flow IDs and 2..8 distinct ordered write steps with matching object and key fields").into());

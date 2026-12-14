@@ -51,6 +51,7 @@ struct FastPath {
     sequences: Vec<sequence::Tracker>,
     upstream: SystemIntegrity,
     reported: SystemIntegrity,
+    dependency_impaired: bool,
 }
 
 pub(crate) struct Engine {
@@ -116,12 +117,14 @@ impl Engine {
                             Some(s) if s.is_write() => Operation::Write,
                             _ => Operation::Legacy,
                         })
+                        .with_continuous_read(r.continuous_read)
                     })
                     .collect(),
                 security: vec![RouteSecurity::default(); routes.len()],
                 guards: routes.iter().map(|_| AccessGuard::default()).collect(),
                 upstream: SystemIntegrity::Unknown,
                 reported: SystemIntegrity::Unknown,
+                dependency_impaired: false,
             }),
             routes,
             forwarded: AtomicU64::new(0),
@@ -164,6 +167,9 @@ impl Engine {
     ) {
         let mut fast = self.fast.lock().expect("fast path lock");
         let now = self.now();
+        let enforce = self.policy.reject_excess()
+            && (!self.routes[route as usize].continuous_read
+                || (!fast.dependency_impaired && fast.upstream == SystemIntegrity::Nominal));
         let tracker = &mut fast.sequences[route as usize];
         if let Some(s) = receipt {
             tracker.feedback(
@@ -174,14 +180,7 @@ impl Engine {
                 blackwall_cerebral::should_narrow,
             );
         }
-        if let Some(s) = tracker.observe(
-            route,
-            session,
-            object,
-            granted,
-            now,
-            self.policy.reject_excess(),
-        ) {
+        if let Some(s) = tracker.observe(route, session, object, granted, now, enforce) {
             self.emit(Message::Signal(Signal {
                 asset: self.asset,
                 at_ms: now,
@@ -240,11 +239,11 @@ impl Engine {
         let now = self.now();
         let result = if fast.upstream != SystemIntegrity::Nominal {
             Execution::ImpairedUpstream
-        } else if fast.sequences[s.route as usize].extend(s, now) {
+        } else if let Some(until_ms) = fast.sequences[s.route as usize].install(s, now) {
             Execution::SessionGuarded {
                 route: s.route,
                 episode: s.episode,
-                until_ms: s.expires_ms,
+                until_ms,
             }
         } else {
             Execution::StaleEvidence
@@ -589,7 +588,9 @@ pub(crate) fn spawn(
                 };
                 let (signal, reply) = match message {
                     Message::Tick => {
-                        if let Some(c) = &mut cerebral { c.wake(&graph, &engine); }
+                        if let Some(c) = &mut cerebral {
+                            c.wake(&graph, &engine);
+                        }
                         continue;
                     }
                     Message::Reload(settings) => {
@@ -615,7 +616,15 @@ pub(crate) fn spawn(
                         if let Some(controller) = &mut cerebral
                             && let Some(rec) = controller.complete(&graph, *result, engine.now())
                         {
-                            let outcome = propose(&engine, &mut graph, rec, signal, trigger, &proposals, Some(controller));
+                            let outcome = propose(
+                                &engine,
+                                &mut graph,
+                                rec,
+                                signal,
+                                trigger,
+                                &proposals,
+                                Some(controller),
+                            );
                             controller.record_outcome(outcome);
                         }
                         engine.finish_session_review(signal.kind);
@@ -645,6 +654,7 @@ pub(crate) fn spawn(
                             #[cfg(feature = "soak-attribution")]
                             soak_attribution: bool,
                             protected_asset: AssetId,
+                            service_impact: blackwall_graph::ServiceImpact,
                             policy: Rules,
                             metrics: Metrics,
                             agent_notice: notice::Snapshot,
@@ -668,14 +678,23 @@ pub(crate) fn spawn(
                             let status = Status {
                                 #[cfg(feature = "soak-attribution")]
                                 soak_attribution: true,
-                                workflows, workflow_limits,
+                                workflows,
+                                workflow_limits,
                                 protected_asset: engine.asset,
+                                service_impact: graph.service_impact(engine.asset),
                                 policy: engine.policy.rules(),
                                 metrics: engine.metrics(),
                                 agent_notice: engine.notices.snapshot(),
                                 access_guards: engine.guards(),
                                 route_security: engine.security_snapshot(),
-                                sequences: engine.fast.lock().expect("fast path lock").sequences.iter().map(|t|t.stats).collect(),
+                                sequences: engine
+                                    .fast
+                                    .lock()
+                                    .expect("fast path lock")
+                                    .sequences
+                                    .iter()
+                                    .map(|t| t.stats)
+                                    .collect(),
                                 agents: agent.workers(),
                                 cerebral: cerebral.as_ref().map(|c| &c.status),
                                 activity: engine
@@ -699,8 +718,17 @@ pub(crate) fn spawn(
                 let Some(trigger) = graph.record_signal(signal) else {
                     continue;
                 };
-                if matches!(signal.kind, SignalKind::Integrity { integrity, .. } if integrity.impaired()) {
-                    engine.revoke_guards();
+                if let SignalKind::Integrity { integrity, .. } = signal.kind {
+                    let dependency_impaired = graph.impaired_dependency(engine.asset).is_some();
+                    engine
+                        .fast
+                        .lock()
+                        .expect("fast path lock")
+                        .dependency_impaired = dependency_impaired;
+                    if integrity.impaired() && (signal.asset == engine.asset || dependency_impaired)
+                    {
+                        engine.revoke_guards();
+                    }
                 }
                 if let Some(reply) = reply {
                     let _ = reply.send(());
@@ -912,6 +940,7 @@ mod tests {
                     vec![crate::config::AccessRoute {
                         method: "GET".into(),
                         path: "/fixture".into(),
+                        continuous_read: false,
                         semantic: None,
                         containment_ms: None,
                         request: None,

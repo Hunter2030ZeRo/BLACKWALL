@@ -137,6 +137,26 @@ function renderAgentList() {
     row.append(icon("shield"), content, tag(active ? "Held until +" + uptime(route.until_ms) : "Monitoring", active ? "warn" : ""));
     byId("agent-list").append(row);
   }
+  const impact = snapshot?.service_impact;
+  if (impact?.impaired_count || impact?.unverified_critical.length) {
+    const row = element("li", undefined, "agent-row");
+    const content = element("div");
+    content.append(element("strong", "Dependency health"));
+    for (const failure of impact.failures) {
+      const path = failure.path.map(assetName);
+      if (failure.hops >= path.length) path.push("…", assetName(failure.asset));
+      content.append(element("p", path.join(" → ") + " · " + humanize(failure.integrity)));
+    }
+    if (impact.impaired_count) {
+      content.append(element("p", "Potentially affected services · " + impact.affected_services +
+        " · Critical assets in scope · " + impact.affected_critical));
+    }
+    if (impact.unverified_critical.length) {
+      content.append(element("p", "Verify health of " + impact.unverified_critical.map(assetName).join(", ")));
+    }
+    row.append(icon("network"), content, tag(impact.impaired_count ? "Impaired" : "Unverified", "warn"));
+    byId("agent-list").append(row);
+  }
   for (const [index, s] of (snapshot?.sequences ?? []).entries()) {
     if (!s.denied_decisions) continue;
     const row = element("li", undefined, "agent-row");
@@ -150,6 +170,10 @@ function renderAgentList() {
         (s.narrowed ?? 0) + " narrowed after review · " + (s.scope_granted ?? 0) + " scoped rechecks granted · " +
         (s.scope_denied ?? 0) + " denied · " +
         s.recovered + " recovered · " + s.untracked + " untracked"));
+    if (s.follow_ups || s.shared_group_releases) {
+      text.append(element("p", "Follow-ups · " + s.follow_ups + " · Follow-up blocks · " +
+        s.follow_up_rejected + " · Releases after shared use · " + s.shared_group_releases));
+    }
     row.append(icon("shield"), text, tag(s.extensions + " extensions", s.untracked ? "warn" : ""));
     byId("agent-list").append(row);
   }
@@ -204,6 +228,10 @@ function renderModel(state) {
     const outcome = error ?? attempt.outcome?.result ?? attempt.action;
     details.append(button("Event #" + attempt.trigger, () => showEvent(attempt.trigger)),
       element("p", humanize(label) + " · " + attempt.elapsed_ms + " ms"));
+    if (attempt.forecast) {
+      details.append(element("p", "Route " + attempt.route + " · Episode " + attempt.episode +
+        " · Review " + (attempt.read_round + 1) + " · Forecast · " + humanize(attempt.forecast)));
+    }
     row.append(icon("layers"), details, tag(humanize(outcome), error ? "bad" : tone(outcome)));
     findings.append(row);
   }
@@ -227,6 +255,10 @@ function eventInfo(record) {
   }
   if (kind === "sequence") {
     const s = record.signal;
+    if (s.watch?.round) {
+      return ["Route " + s.route + " · session episode " + s.episode + " · follow-up " + s.watch.round +
+        " · " + s.watch.new_denials + " new denials · " + s.watch.intervening_grants + " grants", "suspicious"];
+    }
     return ["Route " + s.route + " · session episode " + s.episode + " · " +
       s.distinct_denied_objects + " denied objects over " + s.span_ms + " ms", "suspicious"];
   }

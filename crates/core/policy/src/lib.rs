@@ -162,7 +162,20 @@ impl Policy {
                 }
             }
             && sequence.span_ms <= 300_000
-            && at.checked_add(60_000) == Some(sequence.expires_ms)
+            && match sequence.watch {
+                None => at.checked_add(60_000) == Some(sequence.expires_ms),
+                Some(w) => {
+                    sequence.operation == blackwall_event::Operation::Read
+                        && w.opened_ms.checked_add(60_000) == Some(sequence.expires_ms)
+                        && at >= w.opened_ms
+                        && at < sequence.expires_ms
+                        && match w.round {
+                            0 => w.opened_ms == at && w.new_denials == 0,
+                            1..=2 => w.new_denials == 2 && w.same_group && sequence.common_family,
+                            _ => false,
+                        }
+                }
+            }
     }
 
     /// The operator sets the maximum duration before a report arrives.

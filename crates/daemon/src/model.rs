@@ -1,5 +1,7 @@
 //! Owned by the graph thread. Model I/O runs on an isolated Tokio runtime.
-use blackwall_cerebral::{Config, Coordinator, Failure, Incident, Phase, Review};
+use blackwall_cerebral::{
+    Config, Coordinator, Failure, Forecast, Incident, Phase, PreviousRead, Review,
+};
 use blackwall_event::{Signal, SignalKind, SystemIntegrity};
 use blackwall_graph::{EventId, Execution, Rationale, Recommendation, StateGraph};
 use blackwall_policy::Action;
@@ -54,11 +56,15 @@ struct Attempt {
     route: Option<u8>,
     episode: Option<u64>,
     action: Option<Action>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    read_round: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    forecast: Option<Forecast>,
     basis: Option<blackwall_policy::Basis>,
     failure: Option<(Phase, Failure)>,
     outcome: Option<Execution>,
     #[serde(skip)]
-    session: bool,
+    latest_session: bool,
     workflow: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     impact: Option<blackwall_reflex::sequence::Impact>,
@@ -68,12 +74,14 @@ struct Attempt {
 struct Pending {
     signal: Signal,
     trigger: EventId,
+    corroborated: bool,
 }
 
 impl Pending {
     fn priority(&self) -> u8 {
         match self.signal.kind {
-            SignalKind::Security(_) => 4,
+            SignalKind::Security(_) => 5,
+            SignalKind::Sequence(_) if self.corroborated => 4,
             SignalKind::Sequence(_) => 3,
             SignalKind::Workflow(_) => 2,
             SignalKind::Integrity { .. } => 2,
@@ -101,6 +109,7 @@ pub struct Status {
     expired: u64,
     pending: usize,
     active_guard_skips: u64,
+    corroborated_follow_ups: u64,
     attempts: VecDeque<Attempt>,
     failed: u64,
     running: bool,
@@ -145,6 +154,7 @@ impl Controller {
                 expired: 0,
                 pending: 0,
                 active_guard_skips: 0,
+                corroborated_follow_ups: 0,
                 attempts: VecDeque::with_capacity(HISTORY),
                 failed: 0,
                 running: false,
@@ -204,7 +214,15 @@ impl Controller {
             }
             _ => {}
         }
-        let new = Pending { signal, trigger };
+        let corroborated = matches!(signal.kind, SignalKind::Sequence(s)
+            if s.watch.is_some_and(|w| w.round > 0 && w.same_group)
+                && self.previous_read(s).is_some_and(|p| p.forecast == Forecast::ContinuedDenials));
+        self.status.corroborated_follow_ups += u64::from(corroborated);
+        let new = Pending {
+            signal,
+            trigger,
+            corroborated,
+        };
         // Refresh the evidence in place without losing the original queue position.
         if let Some(old) = self
             .pending
@@ -277,7 +295,10 @@ impl Controller {
             }
             return;
         }
-        while let Some(Pending { signal, trigger }) = self.pending.pop_front() {
+        while let Some(Pending {
+            signal, trigger, ..
+        }) = self.pending.pop_front()
+        {
             self.status.pending = self.pending.len();
             let eligible = match signal.kind {
                 SignalKind::Security(r) => engine.current_report(r),
@@ -301,6 +322,19 @@ impl Controller {
         }
     }
 
+    fn previous_read(&self, s: blackwall_event::Sequence) -> Option<PreviousRead> {
+        let round = s.watch?.round.checked_sub(1)?;
+        let a = self.status.attempts.iter().rev().find(|a| {
+            a.route == Some(s.route) && a.episode == Some(s.episode) && a.read_round == Some(round)
+        })?;
+        Some(PreviousRead {
+            round,
+            forecast: a.forecast?,
+            action: a.action?,
+            installed: matches!(a.outcome, Some(Execution::SessionGuarded { .. })),
+        })
+    }
+
     fn launch(
         &mut self,
         graph: &StateGraph,
@@ -308,12 +342,13 @@ impl Controller {
         signal: Signal,
         trigger: EventId,
     ) {
-        let status = &mut self.status;
         let started_ms = engine.now();
         let mut incident = Incident::capture(graph, engine.asset, signal);
         if let SignalKind::Sequence(s) = signal.kind {
             engine.session_context(s, &mut incident);
+            incident.previous_read = self.previous_read(s);
         }
+        let status = &mut self.status;
         if let SignalKind::Access(w) = signal.kind {
             incident.prior = Some(engine.route_history(w.route));
         }
@@ -325,7 +360,12 @@ impl Controller {
             && started_ms < s.expires_ms
             && engine.begin_session_review(s)
         {
-            incident.session_guard_ms = Some(s.expires_ms - started_ms);
+            let remaining = s.expires_ms - started_ms;
+            incident.session_guard_ms = Some(if s.watch.is_some() {
+                remaining.min(15_000)
+            } else {
+                remaining
+            });
         }
         if let SignalKind::Security(r) = signal.kind
             && self.settings.allow_containment
@@ -386,7 +426,7 @@ impl Controller {
 
     pub fn refresh_impacts(&mut self, trackers: &[blackwall_reflex::sequence::Tracker]) {
         for attempt in &mut self.status.attempts {
-            if attempt.session
+            if attempt.latest_session
                 && let (Some(route), Some(episode)) = (attempt.route, attempt.episode)
             {
                 attempt.impact = trackers[route as usize].impact(episode);
@@ -457,6 +497,19 @@ impl Controller {
         if status.attempts.len() >= HISTORY {
             status.attempts.pop_front();
         }
+        // Impact is cumulative for the episode. Expose it only once, while
+        // keeping each round's prediction, outcome and timing independently.
+        if let SignalKind::Sequence(s) = finished.signal.kind
+            && s.watch.is_some_and(|w| w.round > 0)
+            && let Some(prior) = status
+                .attempts
+                .iter_mut()
+                .rev()
+                .find(|a| a.latest_session && a.route == route && a.episode == episode)
+        {
+            prior.latest_session = false;
+            prior.impact = None;
+        }
         status.attempts.push_back(Attempt {
             trigger: finished.trigger,
             started_ms: finished.started_ms,
@@ -464,10 +517,15 @@ impl Controller {
             route,
             episode,
             action: finished.result.as_ref().ok().map(|r| r.action),
+            read_round: match finished.signal.kind {
+                SignalKind::Sequence(s) => s.watch.map(|w| w.round),
+                _ => None,
+            },
+            forecast: finished.result.as_ref().ok().and_then(|r| r.forecast),
             basis: finished.result.as_ref().ok().and_then(|r| r.basis),
             failure: finished.result.as_ref().err().copied(),
             outcome: None,
-            session: matches!(finished.signal.kind, SignalKind::Sequence(_)),
+            latest_session: matches!(finished.signal.kind, SignalKind::Sequence(_)),
             workflow: matches!(finished.signal.kind, SignalKind::Workflow(_)),
             impact: None,
         });

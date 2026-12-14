@@ -1,13 +1,14 @@
 //! Per-route correlation of application decisions, independent of HTTP rate and IP.
 mod grants;
 
-use blackwall_event::{Operation, Sequence, SessionEffect};
+use blackwall_event::{Operation, ReadWatch, Sequence, SessionEffect};
 use serde::Serialize;
 
 const WINDOW: u64 = 300_000;
 const INITIAL: u64 = 5_000;
 const LIFETIME: u64 = 60_000;
 const LOG_SIZE: usize = 128;
+const REARM_MS: u64 = 10_000;
 
 /// Never store raw IDs. Shape and family are hints for upstream rechecks only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,6 +50,18 @@ struct History {
     // Only a fourth denial in the same structured group can start this clock.
     family_until: u64,
     conflicting: bool,
+    follow: FollowUp,
+}
+
+#[derive(Clone, Copy, Default)]
+struct FollowUp {
+    // Local only. Two additional distinct denials per round, at most two rounds.
+    witnesses: [Option<u64>; 4],
+    first_ms: u64,
+    first_group: bool,
+    grants: u32,
+    local_until: u64,
+    suspended: bool,
 }
 
 impl History {
@@ -109,6 +122,9 @@ pub struct Stats {
     pub narrowed: u64,
     pub extensions: u64,
     pub policy_rejected: u64,
+    pub follow_ups: u64,
+    pub follow_up_rejected: u64,
+    pub shared_group_releases: u64,
 }
 
 /// Bounded audit data, never a source of authority. The planned end is clipped
@@ -125,6 +141,7 @@ pub struct Impact {
     pub initial_rejected: u32,
     pub review_rejected: u32,
     pub policy_rejected: u32,
+    pub follow_up_rejected: u32,
     pub scoped: bool,
     pub effect: SessionEffect,
 }
@@ -132,6 +149,7 @@ pub struct Impact {
 #[derive(Default)]
 pub struct Tracker {
     operation: Operation,
+    continuous_read: bool,
     grants: grants::Grants,
     sets: Vec<[Option<History>; 4]>,
     impacts: Vec<Impact>,
@@ -160,6 +178,11 @@ impl Tracker {
             operation,
             ..Self::default()
         }
+    }
+
+    pub fn with_continuous_read(mut self, enabled: bool) -> Self {
+        self.continuous_read = enabled && self.operation == Operation::Read;
+        self
     }
 
     pub fn impact(&self, episode: u64) -> Option<Impact> {
@@ -208,12 +231,26 @@ impl Tracker {
             let i = existing?;
             let h = set[i].as_mut()?;
             if let Some(s) = h.incident {
-                if h.has(object) {
+                if h.has(object) || h.follow.witnesses.contains(&Some(object.id)) {
                     if let Some(a) = impact(&mut self.impacts, s) {
                         a.until_ms = a.until_ms.min(now);
                     }
                     set[i] = None;
                     self.stats.recovered += 1;
+                } else if s.watch.is_some() {
+                    h.follow.grants = h.follow.grants.saturating_add(1);
+                    // A legitimate object in the *same* group disproves the
+                    // assumption that the whole group can safely be held.
+                    if h.same_family(object) && !h.follow.suspended {
+                        h.follow.suspended = true;
+                        h.reviewing = false;
+                        h.until = h.until.min(now);
+                        if let Some(a) = impact(&mut self.impacts, s) {
+                            a.until_ms = a.until_ms.min(now);
+                            a.scope_revoked_ms = Some(now);
+                        }
+                        self.stats.shared_group_releases += 1;
+                    }
                 }
                 return None;
             }
@@ -239,8 +276,46 @@ impl Tracker {
             session,
             ..Default::default()
         });
-        if h.incident.is_some() {
-            return None;
+        if let Some(mut s) = h.incident {
+            let mut watch = s.watch?;
+            // Only service denials AFTER protection has ended can justify another
+            // decision. Neither local rejections nor the model can feed this loop.
+            if h.active(now)
+                || h.follow.suspended
+                || watch.round >= 2
+                || h.has(object)
+                || h.follow.witnesses.contains(&Some(object.id))
+            {
+                return None;
+            }
+            let i = usize::from(watch.round) * 2;
+            if h.follow.witnesses[i].is_none() || now.saturating_sub(h.follow.first_ms) > 15_000 {
+                h.follow.witnesses[i] = Some(object.id);
+                h.follow.first_ms = now;
+                h.follow.first_group = h.same_family(object);
+                return None;
+            }
+            h.follow.witnesses[i + 1] = Some(object.id);
+            watch.same_group = h.follow.first_group && h.same_family(object);
+            watch.round += 1;
+            watch.new_denials = 2;
+            watch.intervening_grants = std::mem::take(&mut h.follow.grants);
+            s.watch = Some(watch);
+            // Changing the round invalidates older queue entries, receipts and
+            // model results. Never move the original deadline or group.
+            h.incident = Some(s);
+            self.stats.follow_ups += 1;
+            if enforce && watch.same_group {
+                h.until = now.saturating_add(REARM_MS).min(s.expires_ms);
+                h.follow.local_until = h.until;
+                h.family_until = h.until;
+                h.pending = None;
+                h.next_check = 0;
+                if let Some(a) = impact(&mut self.impacts, s) {
+                    a.until_ms = h.until;
+                }
+            }
+            return Some(s);
         }
         // A retry refreshes that object only. It cannot supply two votes.
         let pos = h
@@ -293,6 +368,13 @@ impl Tracker {
             scoped,
             span_ms: now.saturating_sub(first),
             expires_ms: now.saturating_add(LIFETIME),
+            watch: self.continuous_read.then_some(ReadWatch {
+                opened_ms: now,
+                round: 0,
+                new_denials: 0,
+                same_group: common_family,
+                intervening_grants,
+            }),
         };
         if mixed && !scoped {
             h.observed = Some(incident);
@@ -300,9 +382,12 @@ impl Tracker {
             h.observed = None;
             h.incident = Some(incident);
         }
+        if self.continuous_read && common_family && all.iter().any(|d| !d.separate) {
+            h.follow.suspended = true;
+        }
         h.scope = scoped;
         // Mixed evidence alone must not authorize a blanket guard.
-        if enforce && (!mixed || scoped) {
+        if enforce && !h.follow.suspended && (!mixed || scoped) {
             h.until = now.saturating_add(INITIAL);
         }
         let record = Impact {
@@ -316,6 +401,7 @@ impl Tracker {
             initial_rejected: 0,
             review_rejected: 0,
             policy_rejected: 0,
+            follow_up_rejected: 0,
             scoped,
             effect: SessionEffect::default(),
         };
@@ -339,7 +425,10 @@ impl Tracker {
             return Admission::Forward(None);
         };
         let s = h.incident.expect("active episode");
-        if h.has(object) {
+        if s.watch.is_some_and(|w| w.round > 0) && !h.same_family(object) {
+            return Admission::Forward(Some(s));
+        }
+        if h.has(object) || h.follow.witnesses.contains(&Some(object.id)) {
             return Admission::Forward(Some(s));
         }
         if self.grants.contains(session, object.id, now) {
@@ -375,6 +464,11 @@ impl Tracker {
             (
                 &mut self.stats.initial_rejected,
                 record.map(|a| (&mut a.initial_rejected, &mut a.effect)),
+            )
+        } else if now < h.follow.local_until {
+            (
+                &mut self.stats.follow_up_rejected,
+                record.map(|a| (&mut a.follow_up_rejected, &mut a.effect)),
             )
         } else if h.reviewing {
             (
@@ -430,7 +524,7 @@ impl Tracker {
                     }
                 }
             }
-            if !granted && !h.has(object) {
+            if !granted && !h.has(object) && !h.follow.witnesses.contains(&Some(object.id)) {
                 if s.operation == Operation::Legacy && h.scope && !h.conflicting {
                     // Never extend a broader policy on an earlier, scoped vote.
                     h.reviewing = false;
@@ -484,6 +578,8 @@ impl Tracker {
         }
         if let Some(h) = self.find(s)
             && !(h.scope && h.conflicting)
+            && !h.follow.suspended
+            && !s.watch.is_some_and(|w| w.round > 0 && !w.same_group)
             && h.until != 0
             && h.until < s.expires_ms
         {
@@ -520,19 +616,31 @@ impl Tracker {
     }
 
     pub fn extend(&mut self, s: Sequence, now: u64) -> bool {
+        self.install(s, now).is_some()
+    }
+
+    /// Continuous reads get a short lease. Later decisions require fresh
+    /// service outcomes, even after an accepted model proposal.
+    pub fn install(&mut self, s: Sequence, now: u64) -> Option<u64> {
         if now < s.expires_ms
             && let Some(h) = self.find(s)
             && h.reviewing
         {
             h.reviewing = false;
-            h.until = s.expires_ms;
+            let until = if s.watch.is_some() {
+                s.expires_ms.min(now.saturating_add(15_000))
+            } else {
+                s.expires_ms
+            };
+            h.until = until;
             self.stats.extensions += 1;
             if let Some(a) = impact(&mut self.impacts, s) {
                 a.installed_ms = Some(now);
+                a.until_ms = until;
             }
-            return true;
+            return Some(until);
         }
-        false
+        None
     }
 
     pub fn revoke(&mut self, now: u64) {
@@ -540,6 +648,10 @@ impl Tracker {
             if let Some(s) = h.incident {
                 h.reviewing = false;
                 h.until = h.until.min(s.expires_ms - LIFETIME + INITIAL);
+                if s.watch.is_some() {
+                    h.follow.suspended = true;
+                    h.until = h.until.min(now);
+                }
                 if let Some(a) = impact(&mut self.impacts, s) {
                     a.until_ms = a.until_ms.min(h.until.max(now));
                 }
@@ -563,6 +675,87 @@ mod tests {
         t.observe(0, 1, obj(10), false, 10, true);
         t.observe(0, 1, obj(11), false, 20, true);
         t.observe(0, 1, obj(12), false, 30, true).unwrap()
+    }
+
+    fn grouped(id: u64) -> Object {
+        Object {
+            family: Some(7),
+            ..obj(id)
+        }
+    }
+
+    fn watched(enforce: bool) -> (Tracker, Sequence) {
+        let mut t = Tracker::new(Operation::Read).with_continuous_read(true);
+        for id in 1..=2 {
+            t.observe(0, 1, grouped(id), false, id, enforce);
+        }
+        let s = t.observe(0, 1, grouped(3), false, 3, enforce).unwrap();
+        (t, s)
+    }
+
+    #[test]
+    fn continuous_reads_require_fresh_evidence_and_stop_at_original_deadline() {
+        let (mut t, s) = watched(true);
+        assert!(t.begin_review(s, 4));
+        assert_eq!(t.install(s, 5), Some(15_005));
+        assert!(t.observe(0, 1, grouped(4), false, 10_000, true).is_none());
+        for (id, now) in [(1, 15_005), (5, 15_006), (5, 15_007), (6, 31_000)] {
+            assert!(t.observe(0, 1, grouped(id), false, now, true).is_none());
+        }
+        let a = t.observe(0, 1, grouped(7), false, 32_000, true).unwrap();
+        assert_eq!(a.watch.unwrap().round, 1);
+        assert!(!t.current(s, 32_001));
+        assert!(!t.begin_review(s, 32_001));
+        assert!(t.reject(1, grouped(8), 32_002));
+        assert!(!t.reject(2, grouped(8), 32_003));
+        assert!(!t.reject(1, obj(9), 32_004));
+        assert!(!t.reject(1, obj(10), 32_005));
+        assert!(t.begin_review(a, 32_006));
+        assert!(!t.extend(s, 32_007));
+        t.finish_review(a, 32_008);
+        assert!(t.observe(0, 1, grouped(8), false, 43_000, true).is_none());
+        let b = t.observe(0, 1, grouped(9), false, 44_000, true).unwrap();
+        assert_eq!(b.watch.unwrap().round, 2);
+        assert_eq!(b.expires_ms, s.expires_ms);
+        for id in 10..=13 {
+            assert!(
+                t.observe(0, 1, grouped(id), false, 55_000 + id, true)
+                    .is_none()
+            );
+        }
+        assert_eq!(t.stats.follow_ups, 2);
+        assert!(!t.current(b, s.expires_ms));
+        assert!(!t.reject(1, grouped(14), s.expires_ms));
+    }
+
+    #[test]
+    fn watch_respects_observe_only_group_boundaries_recovery_and_revocation() {
+        for enforce in [true, false] {
+            let (mut t, _) = watched(enforce);
+            t.observe(0, 1, obj(4), false, 6000, enforce);
+            let s = t.observe(0, 1, grouped(5), false, 7000, enforce).unwrap();
+            assert!(!s.watch.unwrap().same_group);
+            assert!(!t.begin_review(s, 7001));
+            assert!(!t.reject(1, grouped(6), 7002));
+            t.observe(0, 1, grouped(6), false, 8000, enforce);
+            let r = t.observe(0, 1, grouped(7), false, 9000, enforce).unwrap();
+            assert_eq!(t.begin_review(r, 9001), enforce);
+            assert_eq!(t.reject(1, grouped(8), 9002), enforce);
+            assert!(!t.reject(1, grouped(6), 9003));
+            t.observe(0, 1, grouped(6), true, 9004, enforce);
+            assert!(!t.extend(r, 9005));
+            assert!(!t.current(r, 9006));
+        }
+        let (mut t, s) = watched(true);
+        t.revoke(100);
+        assert!(!t.begin_review(s, 101));
+        assert!(!t.reject(1, grouped(4), 102));
+        let (mut t, s) = watched(true);
+        assert!(t.begin_review(s, 100));
+        t.observe(0, 1, grouped(8), true, 110, true);
+        assert!(!t.extend(s, 120));
+        assert_eq!(t.stats.shared_group_releases, 1);
+        assert!(!t.reject(1, grouped(9), 130));
     }
 
     #[test]

@@ -7,6 +7,9 @@ use blackwall_event::{Asset, AssetId, Dependency, Signal, SignalKind, SystemInte
 use blackwall_policy::{Action, Decision, SystemStatus, ThreatStatus};
 use serde::Serialize;
 
+mod impact;
+pub use impact::ServiceImpact;
+
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case", tag = "reason")]
 pub enum Rationale {
@@ -200,10 +203,30 @@ impl StateGraph {
     }
 
     pub fn record_signal(&mut self, signal: Signal) -> Option<EventId> {
+        // Keep successive reviews navigable without putting session identifiers
+        // in the graph. Missing history must never redirect a link to a new case.
+        let previous_review = if let SignalKind::Sequence(s) = signal.kind
+            && let Some(w) = s.watch
+            && w.round > 0
+        {
+            self.events
+                .iter()
+                .rev()
+                .find(|event| {
+                    event.asset == signal.asset
+                        && matches!(event.kind,
+                    EventKind::Signal {signal: SignalKind::Sequence(prior)}
+                    if prior.route == s.route && prior.episode == s.episode
+                        && prior.watch.is_some_and(|p| p.round == w.round - 1))
+                })
+                .map(|event| event.id)
+        } else {
+            None
+        };
         let id = self.append(
             signal.asset,
             signal.at_ms,
-            None,
+            previous_review,
             EventKind::Signal {
                 signal: signal.kind,
             },
